@@ -1,0 +1,12 @@
+spec_id: "feature-2"
+title: "Feature 2 - Teste Multi-Spec"
+entry_point: "claude"
+default_model: "claude/haiku-3.5"
+stages:
+  - name: "impl"
+    harness: "claude"
+    model: "claude/haiku-3.5"
+    input: "specs/pending/feature-2.yaml"
+    output: "specs/done/feature-2/"
+    trigger_file: "specs/done/feature-2/.done"
+    next: null
