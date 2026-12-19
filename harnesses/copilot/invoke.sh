@@ -1,5 +1,6 @@
 #!/bin/bash
 # Copilot Harness Invoke - Mac/Linux
+# Com suporte a retry (max_retries) e estado de recuperação
 
 set -euo pipefail
 
@@ -71,6 +72,12 @@ fi
 
 if [[ -n "$EXEC_ERROR" ]]; then
     log "ERRO: $EXEC_ERROR"
+    STATE_FILE="$AGENTFACTORY_ROOT/engine/state.json"
+    if [[ -f "$STATE_FILE" ]]; then
+        local retry_count=$(yq -r '.retry_count // 0' "$STATE_FILE")
+        retry_count=$((retry_count + 1))
+        yq -i ".retry_count = $retry_count | .failed_stage = \"$STAGE_NAME\" | .failed_at = (now | todate)" "$STATE_FILE"
+    fi
     "$AGENTFACTORY_ROOT/hooks/on-stage-error.sh" "$SPEC_FILE" "$STAGE_NAME" "$EXEC_ERROR"
     exit 1
 fi

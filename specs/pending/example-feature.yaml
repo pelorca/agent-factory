@@ -15,34 +15,44 @@ default_model: "kiro/sonnet-4"
 #   spec_validation: "minha-skill-spec-validator"
 
 stages:
+  # Stage 1: Refinamento da spec (opcional)
   - name: "spec_refinement"
     harness: "claude"
     model: "claude/opus-4"
+    max_retries: 3
     # skill: "spec_creation"
     input: "specs/pending/example-feature.yaml"
     output: "specs/approved/example-feature.yaml"
     trigger_file: "specs/approved/example-feature.yaml"
     next: "backend_impl"
 
+  # Stage 2: Backend implementation
   - name: "backend_impl"
     harness: "kiro"
     model: "kiro/sonnet-4"
+    max_retries: 3
     input: "specs/approved/example-feature.yaml"
     output: "specs/done/example-feature/backend/"
     trigger_file: "specs/done/example-feature/backend/.done"
+    pause_before_next: false
     next: "frontend_impl"
 
+  # Stage 3: Frontend implementation
   - name: "frontend_impl"
     harness: "copilot"
     model: "copilot/gpt-4o"
+    max_retries: 3
     input: "specs/done/example-feature/backend/"
     output: "specs/done/example-feature/frontend/"
     trigger_file: "specs/done/example-feature/frontend/.done"
+    pause_before_next: false
     next: "goldfish_review"
 
+  # Stage 4: Goldfish Review (sem contexto do dev)
   - name: "goldfish_review"
     harness: "claude"
     model: "claude/sonnet-4"
+    max_retries: 3
     # skill: "code_review"
     input:
       - "specs/approved/example-feature.yaml"
@@ -51,9 +61,11 @@ stages:
     trigger_file: "specs/review/example-feature.md"
     next: "pr_creation"
 
+  # Stage 5: PR Creation
   - name: "pr_creation"
     harness: "claude"
     model: "claude/haiku-3.5"
+    max_retries: 3
     # skill: "pr_creation"
     input: "specs/done/example-feature/"
     output: "pr:#123"

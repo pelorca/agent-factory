@@ -1,5 +1,6 @@
 #!/usr/bin/env pwsh
 # Copilot Harness Invoke - Windows
+# Com suporte a retry (max_retries) e estado de recuperação
 
 param(
     [string]$SpecFile,
@@ -57,6 +58,14 @@ try {
 
 if ($execError) {
     Log "ERRO: $execError"
+    $stateFile = "$AGENTFACTORY_ROOT\engine\state.json"
+    if (Test-Path $stateFile) {
+        $state = Get-Content $stateFile | ConvertFrom-Json
+        $state.retry_count = ($state.retry_count // 0) + 1
+        $state.failed_stage = $StageName
+        $state.failed_at = Get-Date -Format u
+        $state | ConvertTo-Json | Set-Content $stateFile
+    }
     & "$AGENTFACTORY_ROOT\hooks\on-stage-error.ps1" $SpecFile $StageName $execError
     exit 1
 }
