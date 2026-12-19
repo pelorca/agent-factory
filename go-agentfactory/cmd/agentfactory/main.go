@@ -17,6 +17,7 @@ func main() {
 		fmt.Println("")
 		fmt.Println("Comandos disponíveis:")
 		fmt.Println("  run <spec-file>")
+		fmt.Println("  multi-run")
 		fmt.Println("  test")
 		os.Exit(1)
 	}
@@ -42,6 +43,9 @@ func main() {
 		}
 		fmt.Println("Pipeline concluído com sucesso!")
 
+	case "multi-run":
+		runMulti()
+
 	case "test":
 		runTest()
 
@@ -49,6 +53,59 @@ func main() {
 		fmt.Printf("Comando desconhecido: %s\n", comando)
 		os.Exit(1)
 	}
+}
+
+func runMulti() {
+	fmt.Println("[multi-run] Iniciando execução de múltiplas specs...")
+
+	pendingDir := filepath.Join("specs", "pending")
+	files, err := os.ReadDir(pendingDir)
+	if err != nil {
+		fmt.Printf("[multi-run] ERRO ao ler specs/pending/: %v\n", err)
+		os.Exit(1)
+	}
+
+	var specs []string
+	for _, f := range files {
+		if !f.IsDir() && filepath.Ext(f.Name()) == ".yaml" {
+			specs = append(specs, filepath.Join(pendingDir, f.Name()))
+		}
+	}
+
+	if len(specs) == 0 {
+		fmt.Println("[multi-run] Nenhuma spec pendente encontrada.")
+		return
+	}
+
+	fmt.Printf("[multi-run] Encontradas %d specs pendentes.\n", len(specs))
+
+	var results = make(chan string, len(specs))
+	var active = make(chan struct{}, 5) // máximo 5 execuções concorrentes
+
+	for _, specFile := range specs {
+		active <- struct{}{}
+		go func(sf string) {
+			defer func() { <-active }()
+			s, err := spec.Parse(sf)
+			if err != nil {
+				results <- fmt.Sprintf("❌ %s: erro ao parsear: %v", filepath.Base(sf), err)
+				return
+			}
+			r := runner.New(".", "", s)
+			if err := r.Run(); err != nil {
+				results <- fmt.Sprintf("❌ %s: erro no pipeline: %v", filepath.Base(sf), err)
+				return
+			}
+			results <- fmt.Sprintf("✅ %s: concluído com sucesso", filepath.Base(sf))
+		}(specFile)
+	}
+
+	for i := 0; i < len(specs); i++ {
+		result := <-results
+		fmt.Println(result)
+	}
+
+	fmt.Println("[multi-run] Todas as specs foram processadas.")
 }
 
 func runTest() {
@@ -147,5 +204,3 @@ func runTest() {
 		os.Exit(1)
 	}
 }
-
-var _ = runner.New

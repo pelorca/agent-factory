@@ -1,0 +1,17 @@
+{
+  "current_spec": "example-feature",
+  "current_stage": "\"spec_refinement\"",
+  "last_completed": "",
+  "next": "",
+  "error": "",
+  "error_file": "",
+  "failed_stage": "",
+  "failed_at": "",
+  "started_at": "placeholder",
+  "updated_at": "placeholder",
+  "retry_count": 0,
+  "pr_url": "",
+  "spec_archived": "",
+  "completed_at": "",
+  "recovered_at": ""
+}
