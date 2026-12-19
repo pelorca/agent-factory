@@ -1,10 +1,14 @@
 # AgentFactory
 /logs/
 /engine/state.json
-/specs/approved/
-/specs/done/
-/specs/review/
-/specs/archive/
+/specs/approved/*/
+/specs/done/*/
+/specs/review/*/
+/specs/archive/*/
+!/specs/approved/.keep
+!/specs/done/.keep
+!/specs/review/.keep
+!/specs/archive/.keep
 *.log
 *.pid
 .DS_Store
