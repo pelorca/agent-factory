@@ -1,12 +1,14 @@
 #!/bin/bash
 # Kiro Harness Invoke - Mac/Linux
-# Com suporte a retry (max_retries) e estado de recuperação
+# Chama hooks via binário Go (cross-platform)
 
 set -euo pipefail
 
 AGENTFACTORY_ROOT="${AGENTFACTORY_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 source "$AGENTFACTORY_ROOT/engine/load-config.sh"
 source "$AGENTFACTORY_ROOT/engine/load-skills.sh"
+
+HOOKS_BIN="$AGENTFACTORY_ROOT/hooks/agentfactory-hooks"
 
 SPEC_FILE=""
 STAGE_NAME=""
@@ -59,7 +61,6 @@ if [[ -n "$SKILL_CMD" && "$SKILL_CMD" != "null" ]]; then
     fi
 fi
 
-# Executa Kiro com tratamento de erro
 log "Executando Kiro CLI..."
 EXEC_ERROR=""
 if command -v kiro &> /dev/null; then
@@ -73,18 +74,16 @@ fi
 
 if [[ -n "$EXEC_ERROR" ]]; then
     log "ERRO: $EXEC_ERROR"
-    # Incrementa retry_count no state
     STATE_FILE="$AGENTFACTORY_ROOT/engine/state.json"
     if [[ -f "$STATE_FILE" ]]; then
         local retry_count=$(yq -r '.retry_count // 0' "$STATE_FILE")
         retry_count=$((retry_count + 1))
         yq -i ".retry_count = $retry_count | .failed_stage = \"$STAGE_NAME\" | .failed_at = (now | todate)" "$STATE_FILE"
     fi
-    "$AGENTFACTORY_ROOT/hooks/on-stage-error.sh" "$SPEC_FILE" "$STAGE_NAME" "$EXEC_ERROR"
+    "$HOOKS_BIN" on-stage-error "$SPEC_FILE" "$STAGE_NAME" "$EXEC_ERROR"
     exit 1
 fi
 
-# Cria trigger file para próximo stage
 if [[ -n "$TRIGGER_FILE" && "$TRIGGER_FILE" != "null" ]]; then
     TRIGGER_RESOLVED=$(eval echo "$TRIGGER_FILE")
     mkdir -p "$(dirname "$TRIGGER_RESOLVED")"
@@ -92,10 +91,8 @@ if [[ -n "$TRIGGER_FILE" && "$TRIGGER_FILE" != "null" ]]; then
     log "Trigger file criado: $TRIGGER_RESOLVED"
 fi
 
-# Chama hook de stage completo
-"$AGENTFACTORY_ROOT/hooks/on-stage-complete.sh" "$TRIGGER_FILE" || true
+"$HOOKS_BIN" on-stage-complete "$TRIGGER_FILE" || true
 
-# Pausa se configurado
 if [[ "$PAUSE_BEFORE_NEXT" == "true" ]]; then
     log "Pausa antes do próximo stage. Criando arquivo de pausa..."
     PAUSE_FILE="$AGENTFACTORY_ROOT/specs/pause/${STAGE_NAME}.resume"

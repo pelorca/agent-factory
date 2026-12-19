@@ -1,6 +1,6 @@
 #!/usr/bin/env pwsh
 # Claude Harness Invoke - Windows
-# Com suporte a retry (max_retries) e estado de recuperação
+# Chama hooks via binário Go (cross-platform)
 
 param(
     [string]$SpecFile,
@@ -16,6 +16,11 @@ param(
 $AGENTFACTORY_ROOT = $env:AGENTFACTORY_ROOT
 . "$AGENTFACTORY_ROOT/engine/load-config.ps1"
 . "$AGENTFACTORY_ROOT/engine/load-skills.ps1"
+
+$HOOKS_BIN = "$AGENTFACTORY_ROOT\hooks\agentfactory-hooks.exe"
+if (-not (Test-Path $HOOKS_BIN)) {
+    $HOOKS_BIN = "$AGENTFACTORY_ROOT\hooks\agentfactory-hooks"
+}
 
 function Log { Write-Host "[$(Get-Date -Format 'HH:mm:ss')] [claude] $args" }
 
@@ -66,7 +71,7 @@ if ($execError) {
         $state.failed_at = Get-Date -Format u
         $state | ConvertTo-Json | Set-Content $stateFile
     }
-    & "$AGENTFACTORY_ROOT\hooks\on-stage-error.ps1" $SpecFile $StageName $execError
+    & $HOOKS_BIN on-stage-error $SpecFile $StageName $execError
     exit 1
 }
 
@@ -77,7 +82,7 @@ if ($TriggerFile -and $TriggerFile -ne "null") {
     Log "Trigger file criado: $triggerResolved"
 }
 
-& "$AGENTFACTORY_ROOT\hooks\on-stage-complete.ps1" $TriggerFile | Out-Null
+& $HOOKS_BIN on-stage-complete $TriggerFile | Out-Null
 
 if ($PauseBeforeNext -eq "true") {
     Log "Pausa antes do próximo stage. Criando arquivo de pausa..."

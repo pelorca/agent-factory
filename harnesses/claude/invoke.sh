@@ -1,12 +1,14 @@
 #!/bin/bash
 # Claude Harness Invoke - Mac/Linux
-# Com suporte a retry (max_retries) e estado de recuperação
+# Chama hooks via binário Go (cross-platform)
 
 set -euo pipefail
 
 AGENTFACTORY_ROOT="${AGENTFACTORY_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 source "$AGENTFACTORY_ROOT/engine/load-config.sh"
 source "$AGENTFACTORY_ROOT/engine/load-skills.sh"
+
+HOOKS_BIN="$AGENTFACTORY_ROOT/hooks/agentfactory-hooks"
 
 SPEC_FILE=""
 STAGE_NAME=""
@@ -78,7 +80,7 @@ if [[ -n "$EXEC_ERROR" ]]; then
         retry_count=$((retry_count + 1))
         yq -i ".retry_count = $retry_count | .failed_stage = \"$STAGE_NAME\" | .failed_at = (now | todate)" "$STATE_FILE"
     fi
-    "$AGENTFACTORY_ROOT/hooks/on-stage-error.sh" "$SPEC_FILE" "$STAGE_NAME" "$EXEC_ERROR"
+    "$HOOKS_BIN" on-stage-error "$SPEC_FILE" "$STAGE_NAME" "$EXEC_ERROR"
     exit 1
 fi
 
@@ -89,7 +91,7 @@ if [[ -n "$TRIGGER_FILE" && "$TRIGGER_FILE" != "null" ]]; then
     log "Trigger file criado: $TRIGGER_RESOLVED"
 fi
 
-"$AGENTFACTORY_ROOT/hooks/on-stage-complete.sh" "$TRIGGER_FILE" || true
+"$HOOKS_BIN" on-stage-complete "$TRIGGER_FILE" || true
 
 if [[ "$PAUSE_BEFORE_NEXT" == "true" ]]; then
     log "Pausa antes do próximo stage. Criando arquivo de pausa..."

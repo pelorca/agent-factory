@@ -44,8 +44,26 @@ function Create-Structure {
 function Copy-Files {
     Copy-Item -Recurse -Force "$RepoRoot\engine\*" "$AgentFactoryRoot\engine\"
     Copy-Item -Recurse -Force "$RepoRoot\harnesses\*" "$AgentFactoryRoot\harnesses\"
-    Copy-Item -Recurse -Force "$RepoRoot\hooks\*" "$AgentFactoryRoot\hooks\"
+    # Copia binário Go dos hooks se existir
+    if (Test-Path "$RepoRoot\hooks\agentfactory-hooks.exe") {
+        Copy-Item "$RepoRoot\hooks\agentfactory-hooks.exe" "$AgentFactoryRoot\hooks\"
+    } elseif (Test-Path "$RepoRoot\hooks\agentfactory-hooks") {
+        Copy-Item "$RepoRoot\hooks\agentfactory-hooks" "$AgentFactoryRoot\hooks\"
+    }
     Copy-Item "$RepoRoot\config.yaml" "$AgentFactoryRoot\"
+}
+
+function Compile-Hooks-Go {
+    if (Get-Command go -ErrorAction SilentlyContinue) {
+        Write-Host "🔨 Compilando hooks em Go..." -ForegroundColor Cyan
+        Push-Location "$RepoRoot\hooks\src"
+        & go build -o "$AgentFactoryRoot\hooks\agentfactory-hooks.exe" .
+        Pop-Location
+        Write-Host "✅ Hooks Go compilados" -ForegroundColor Green
+    } else {
+        Write-Host "⚠️  Go não encontrado. Hooks precisarão ser compilados manualmente." -ForegroundColor Yellow
+        Write-Host "   cd $RepoRoot\hooks\src && go build -o $AgentFactoryRoot\hooks\agentfactory-hooks.exe ." -ForegroundColor Yellow
+    }
 }
 
 function Create-Services {
@@ -104,6 +122,7 @@ function Setup-Profile {
 Check-Deps
 Create-Structure
 Copy-Files
+Compile-Hooks-Go
 Create-Services
 Setup-Env
 Setup-Profile
@@ -112,6 +131,7 @@ Write-Host ""
 Write-Host "✅ Instalação completa!" -ForegroundColor Green
 Write-Host "📁 Specs em: $AgentFactoryRoot\specs\pending\" -ForegroundColor Cyan
 Write-Host "🔧 Serviços Windows: AgentFactory-kiro, AgentFactory-copilot, AgentFactory-claude, AgentFactory-approved-watcher" -ForegroundColor Cyan
+Write-Host "🪝 Hooks: binário Go em hooks\agentfactory-hooks.exe" -ForegroundColor Cyan
 Write-Host "📝 Logs em: $AgentFactoryRoot\logs\" -ForegroundColor Cyan
 Write-Host ""
 Write-Host "🚀 Para testar:" -ForegroundColor Yellow

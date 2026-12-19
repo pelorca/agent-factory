@@ -28,3 +28,7 @@ Thumbs.db
 *.DS_Store
 ehthumbs.db
 Desktop.ini
+
+# Binários Go compilados (não versionar, o installer compila)
+/hooks/agentfactory-hooks
+/hooks/agentfactory-hooks.exe

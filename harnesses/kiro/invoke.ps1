@@ -1,6 +1,6 @@
 #!/usr/bin/env pwsh
 # Kiro Harness Invoke - Windows
-# Com suporte a retry (max_retries) e estado de recuperação
+# Chama hooks via binário Go (cross-platform)
 
 param(
     [string]$SpecFile,
@@ -17,6 +17,11 @@ $AGENTFACTORY_ROOT = $env:AGENTFACTORY_ROOT
 . "$AGENTFACTORY_ROOT/engine/load-config.ps1"
 . "$AGENTFACTORY_ROOT/engine/load-skills.ps1"
 
+$HOOKS_BIN = "$AGENTFACTORY_ROOT\hooks\agentfactory-hooks.exe"
+if (-not (Test-Path $HOOKS_BIN)) {
+    $HOOKS_BIN = "$AGENTFACTORY_ROOT\hooks\agentfactory-hooks"
+}
+
 function Log { Write-Host "[$(Get-Date -Format 'HH:mm:ss')] [kiro] $args" }
 
 Log "Iniciando stage: $StageName (model: $Model)"
@@ -26,7 +31,6 @@ $outputResolved = $ExecutionContext.InvokeCommand.ExpandString($Output)
 
 New-Item -ItemType Directory -Force -Path (Split-Path $outputResolved) | Out-Null
 
-# Constrói prompt
 $prompt = Get-Content "$AGENTFACTORY_ROOT/harnesses/kiro/prompt-template.md" -Raw
 $prompt = $prompt -replace '{{SPEC_FILE}}', $SpecFile
 $prompt = $prompt -replace '{{STAGE_NAME}}', $StageName
@@ -34,7 +38,6 @@ $prompt = $prompt -replace '{{INPUT}}', $inputResolved
 $prompt = $prompt -replace '{{OUTPUT}}', $outputResolved
 $prompt = $prompt -replace '{{MODEL}}', $Model
 
-# Injeta skill se definida
 if ($Skill -and $Skill -ne "null") {
     if ($Skill -like "skill:*") {
         $prompt += "`n`nUse a skill: $($Skill -replace 'skill:', '')"
@@ -45,7 +48,6 @@ if ($Skill -and $Skill -ne "null") {
     }
 }
 
-# Executa Kiro com tratamento de erro
 Log "Executando Kiro CLI..."
 $execError = $null
 try {
@@ -61,7 +63,6 @@ try {
 
 if ($execError) {
     Log "ERRO: $execError"
-    # Incrementa retry_count no state
     $stateFile = "$AGENTFACTORY_ROOT\engine\state.json"
     if (Test-Path $stateFile) {
         $state = Get-Content $stateFile | ConvertFrom-Json
@@ -70,11 +71,10 @@ if ($execError) {
         $state.failed_at = Get-Date -Format u
         $state | ConvertTo-Json | Set-Content $stateFile
     }
-    & "$AGENTFACTORY_ROOT\hooks\on-stage-error.ps1" $SpecFile $StageName $execError
+    & $HOOKS_BIN on-stage-error $SpecFile $StageName $execError
     exit 1
 }
 
-# Cria trigger file para próximo stage
 if ($TriggerFile -and $TriggerFile -ne "null") {
     $triggerResolved = $ExecutionContext.InvokeCommand.ExpandString($TriggerFile)
     New-Item -ItemType Directory -Force -Path (Split-Path $triggerResolved) | Out-Null
@@ -82,10 +82,8 @@ if ($TriggerFile -and $TriggerFile -ne "null") {
     Log "Trigger file criado: $triggerResolved"
 }
 
-# Chama hook de stage completo
-& "$AGENTFACTORY_ROOT\hooks\on-stage-complete.ps1" $TriggerFile | Out-Null
+& $HOOKS_BIN on-stage-complete $TriggerFile | Out-Null
 
-# Pausa se configurado
 if ($PauseBeforeNext -eq "true") {
     Log "Pausa antes do próximo stage. Criando arquivo de pausa..."
     $pauseFile = "$AGENTFACTORY_ROOT\specs\pause\$StageName.resume"

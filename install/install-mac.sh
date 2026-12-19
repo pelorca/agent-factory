@@ -40,7 +40,11 @@ create_structure() {
 copy_files() {
     cp -r "$REPO_ROOT/engine"/* "$AGENTFACTORY_ROOT/engine/"
     cp -r "$REPO_ROOT/harnesses"/* "$AGENTFACTORY_ROOT/harnesses/"
-    cp -r "$REPO_ROOT/hooks"/* "$AGENTFACTORY_ROOT/hooks/"
+    # Copia apenas o binário Go dos hooks (não os fontes .sh/.ps1 antigos)
+    if [[ -f "$REPO_ROOT/hooks/agentfactory-hooks" ]]; then
+        cp "$REPO_ROOT/hooks/agentfactory-hooks" "$AGENTFACTORY_ROOT/hooks/"
+        chmod +x "$AGENTFACTORY_ROOT/hooks/agentfactory-hooks"
+    fi
     cp "$REPO_ROOT/config.yaml" "$AGENTFACTORY_ROOT/"
 }
 
@@ -48,7 +52,20 @@ set_permissions() {
     chmod +x "$AGENTFACTORY_ROOT"/engine/*.sh
     chmod +x "$AGENTFACTORY_ROOT"/harnesses/*/invoke.sh
     chmod +x "$AGENTFACTORY_ROOT"/harnesses/*/watcher.sh
-    chmod +x "$AGENTFACTORY_ROOT"/hooks/*.sh
+    chmod +x "$AGENTFACTORY_ROOT"/hooks/agentfactory-hooks 2>/dev/null || true
+}
+
+compile_hooks_go() {
+    if command -v go &> /dev/null; then
+        echo "🔨 Compilando hooks em Go..."
+        cd "$REPO_ROOT/hooks/src"
+        go build -o "$AGENTFACTORY_ROOT/hooks/agentfactory-hooks" .
+        chmod +x "$AGENTFACTORY_ROOT/hooks/agentfactory-hooks"
+        echo "✅ Hooks Go compilados"
+    else
+        echo "⚠️  Go não encontrado. Hooks precisarão ser compilados manualmente."
+        echo "   cd $REPO_ROOT/hooks/src && go build -o $AGENTFACTORY_ROOT/hooks/agentfactory-hooks ."
+    fi
 }
 
 create_launch_agents() {
@@ -131,6 +148,7 @@ setup_shell() {
 check_deps
 create_structure
 copy_files
+compile_hooks_go
 set_permissions
 create_launch_agents
 load_launch_agents
@@ -140,6 +158,7 @@ echo ""
 echo "✅ Instalação completa!"
 echo "📁 Specs em: $AGENTFACTORY_ROOT/specs/pending/"
 echo "🔧 Watchers rodando como LaunchAgents (kiro, copilot, claude, approved-watcher)"
+echo "🪝 Hooks: binário Go em hooks/agentfactory-hooks"
 echo "📝 Logs em: $AGENTFACTORY_ROOT/logs/"
 echo ""
 echo "🚀 Para testar:"

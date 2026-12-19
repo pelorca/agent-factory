@@ -1,6 +1,6 @@
 #!/bin/bash
 # Watcher dedicado para specs/approved/
-# Detecta novas specs aprovadas e dispara on-spec-approved.sh
+# Detecta novas specs aprovadas e dispara hook via binário Go
 # Mac/Linux
 
 set -euo pipefail
@@ -8,9 +8,8 @@ set -euo pipefail
 AGENTFACTORY_ROOT="${AGENTFACTORY_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 source "$AGENTFACTORY_ROOT/engine/load-config.sh"
 
+HOOKS_BIN="$AGENTFACTORY_ROOT/hooks/agentfactory-hooks"
 WATCH_DIR="$SPECS_DIR/approved"
-HOOK_SCRIPT="$AGENTFACTORY_ROOT/hooks/on-spec-approved.sh"
-STATE_FILE="$AGENTFACTORY_ROOT/engine/state.json"
 
 log() { echo "[$(date '+%H:%M:%S')] [watcher:approved] $1"; }
 
@@ -25,7 +24,7 @@ fi
 for spec in "$WATCH_DIR"/*.yaml; do
     [[ -f "$spec" ]] || continue
     log "Spec já aprovada detectada: $(basename "$spec")"
-    "$HOOK_SCRIPT" "$spec"
+    "$HOOKS_BIN" on-spec-approved "$spec"
 done
 
 # Monitora novas specs aprovadas
@@ -35,5 +34,5 @@ fswatch -0 "$WATCH_DIR" | while read -d "" event; do
     [[ "$spec_file" == *.yaml ]] || continue
 
     log "Nova spec aprovada: $spec_file"
-    "$HOOK_SCRIPT" "$spec_file"
+    "$HOOKS_BIN" on-spec-approved "$spec_file"
 done
