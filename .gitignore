@@ -36,3 +36,5 @@ Desktop.ini
 /agentfactory-install.exe
 /hooks/agentfactory-hooks
 /hooks/agentfactory-hooks.exe
+# Estado de specs (gerado durante execução)
+/specs/**/*.state.json

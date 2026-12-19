@@ -1,56 +1,48 @@
 # Estrutura Inicial - AgentFactory
 
-## Árvore de Diretórios
+## Arquitetura (Monolito Go com Pacotes Internos)
+
+O AgentFactory é distribuído como um único binário Go (`agentfactory`), mas o código interno é organizado em pacotes com responsabilidades únicas para facilitar manutenção:
 
 ```
-agent-factory/
-├── README.md
-├── config.yaml                                    # Config global + skills injection points
-├── engine/                                        # Core engine (agnóstico de harness)
-│   ├── runner.sh                                  # Runner Mac/Linux (bash)
-│   ├── runner.ps1                                 # Runner Windows (PowerShell)
-│   ├── load-config.sh                             # Carrega config.yaml (bash)
-│   ├── load-config.ps1                            # Carrega config.yaml (pwsh)
-│   ├── load-skills.sh                             # Resolve skills (bash)
-│   └── load-skills.ps1                            # Resolve skills (pwsh)
-├── harnesses/                                     # Adapters por harness
-│   ├── kiro/
-│   │   ├── invoke.sh                              # Invoca Kiro CLI (bash)
-│   │   ├── invoke.ps1                             # Invoca Kiro CLI (pwsh)
-│   │   ├── watcher.sh                             # File watcher Mac (fswatch)
-│   │   ├── watcher.ps1                            # File watcher Windows (FileSystemWatcher)
-│   │   └── prompt-template.md                     # System prompt base
-│   ├── copilot/
-│   │   ├── invoke.sh                              # Invoca gh copilot CLI (bash)
-│   │   ├── invoke.ps1                             # Invoca gh copilot CLI (pwsh)
-│   │   ├── watcher.sh                             # File watcher Mac (fswatch)
-│   │   ├── watcher.ps1                            # File watcher Windows (FileSystemWatcher)
-│   │   └── prompt-template.md                     # System prompt base
-│   └── claude/
-│       ├── invoke.sh                              # Invoca Claude Code CLI (bash)
-│       ├── invoke.ps1                             # Invoca Claude Code CLI (pwsh)
-│       ├── watcher.sh                             # File watcher Mac (fswatch)
-│       ├── watcher.ps1                            # File watcher Windows (FileSystemWatcher)
-│       └── prompt-template.md                     # System prompt base (inclui goldfish review)
-├── hooks/                                         # Hooks de ciclo de vida
-│   ├── on-spec-approved.sh / .ps1                 # Executa quando spec aprovada
-│   ├── on-stage-complete.sh / .ps1                # Executa quando stage completa
-│   └── on-pr-created.sh / .ps1                    # Executa quando PR criado
-├── install/                                       # Installers por plataforma
-│   ├── install-mac.sh                             # Mac: cria LaunchAgents, cópia arquivos
-│   └── install-windows.ps1                        # Windows: cria serviços NSSM, cópia arquivos
-├── specs/
-│   ├── pending/                                   # Novas specs aguardando aprovação
-│   ├── approved/                                  # Specs aprovadas, aguardando execução
-│   ├── done/                                      # Output dos stages concluídos
-│   ├── review/                                    # Output do goldfish review
-│   └── archive/                                   # Specs arquivadas após PR
-├── skills/                                        # Skills customizadas do usuário (injection points)
-│   └── <nome-da-skill>/main.sh ou main.ps1
-└── docs/                                          # Documentação
-    ├── 01-contexto-inicial.md
-    ├── 02-estrutura-inicial.md
-    └── 03-requisitos-implementados.md
+go-agentfactory/
+├── cmd/agentfactory/          → Entry point CLI (run, multi-run, test)
+├── internal/spec/             → Parsing e validação de spec YAML
+├── internal/state/            → Gerenciamento de estado por spec (.state.json)
+├── internal/runner/           → Execução de pipeline de estágios
+├── internal/watcher/          → (planejado) File watchers por harness
+├── internal/hooks/            → (planejado) Hooks de ciclo de vida
+├── internal/notify/           → (planejado) Notificações desktop
+├── internal/status/           → (planejado) Status centralizado
+├── internal/recovery/         → (planejado) Recuperação de falha
+├── internal/cleanup/          → (planejado) Limpeza de logs e specs
+└── internal/config/           → (planejado) Configuração global
+```
+
+## Diretório de Trabalho
+
+```
+AgentFactory/
+├── agentfactory               # Binário Go monolito (compilado pelo instalador)
+├── agentfactory-install       # Instalador Go (compilado pelo instalador)
+├── go-agentfactory/           # Código fonte Go
+│   ├── cmd/agentfactory/      → Entry point CLI
+│   ├── internal/              → Pacotes com responsabilidade única
+│   └── go.mod                 # Módulo Go
+├── config.yaml                # Configuração global (skills, harnesses, etc.)
+├── specs/                     # Pasta de specs
+│   ├── pending/               # Novas specs aguardando execução
+│   ├── approved/              # Specs aprovadas (disparo automático)
+│   ├── done/                  # Output dos stages concluídos
+│   ├── review/                # Output do goldfish review
+│   ├── archive/               # Specs arquivadas (concluídas)
+│   ├── pause/                 # Arquivos de pausa entre stages
+│   └── error/                 # Specs com erro
+├── skills/                    # Skills customizadas do usuário
+├── hooks/                     # Binário agentfactory-hooks (gerado pelo instalador)
+├── logs/                      # Logs de execução
+├── install/                   # Installers (wrapper .sh/.ps1 + install.go)
+└── docs/                      # Documentação
 ```
 
 ## Spec YAML - Estrutura
@@ -58,62 +50,55 @@ agent-factory/
 ```yaml
 spec_id: "feature-xyz"
 title: "Descrição da feature"
-entry_point: "kiro|copilot|claude"        # Harness inicial
-default_model: "kiro/sonnet-4"              # Modelo default
+entry_point: "kiro|copilot|claude"
+default_model: "kiro/sonnet-4"
 
-# Skills - descomentar e configurar
-# skills:
-#   spec_creation: "minha-skill-spec-creator"
-#   code_review: "minha-skill-goldfish-review"
-#   pr_creation: "minha-skill-pr-manager"
-#   spec_validation: "minha-skill-spec-validator"
+skills:
+  spec_creation: "minha-skill-spec-creator"
+  code_review: "minha-skill-goldfish-review"
+  pr_creation: "minha-skill-pr-manager"
+  spec_validation: "minha-skill-spec-validator"
 
 stages:
   - name: "nome-do-stage"
-    harness: "kiro|copilot|claude"         # Harness responsável
-    model: "harness/modelo"                 # Modelo específico (opcional)
-    skill: "skill_key"                      # Skill injetada (opcional)
-    input: "caminho/do/input"               # Arquivo ou diretório de input
-    output: "caminho/do/output"             # Diretório de output
-    trigger_file: "caminho/.done"           # Arquivo que dispara próximo stage
-    next: "proximo_stage"                   # Nome do próximo stage ou null
+    harness: "kiro|copilot|claude"
+    model: "harness/modelo"
+    max_retries: 3
+    skill: "skill_key"
+    input: "caminho/do/input"
+    output: "caminho/do/output"
+    trigger_file: "caminho/.done"
+    pause_before_next: true
+    next: "proximo_stage"
 ```
 
-## Config YAML
+## Multi-Specs Simultâneas
 
-```yaml
-agentfactory:
-  root: "{{AGENTFACTORY_ROOT}}"
-  specs_dir: "{{AGENTFACTORY_ROOT}}/specs"
-  
-  skills:
-    spec_creation: ""
-    code_review: ""
-    pr_creation: ""
-    spec_validation: ""
-  
-  harnesses:
-    kiro:
-      cli: "kiro"
-      models: ["sonnet-4", "opus-4", "haiku-3.5"]
-    copilot:
-      cli: "gh copilot"
-      models: ["gpt-4o", "gpt-4o-mini", "o1-preview"]
-    claude:
-      cli: "claude"
-      models: ["opus-4", "sonnet-4", "haiku-3.5"]
-  
-  hooks:
-    on_spec_approved: true
-    on_stage_complete: true
-    on_pr_created: true
+O AgentFactory suporta execução de múltiplas specs simultâneas usando o comando `multi-run`:
+
+```bash
+agentfactory multi-run
 ```
 
-## Exemplo de Spec Completa
+Este comando:
+1. Lê todas as specs em `specs/pending/`
+2. Executa cada spec em uma goroutine separada (máximo 5 concorrentes)
+3. Cada spec tem seu próprio estado (.state.json)
+4. Reporta o resultado de cada spec individualmente
 
-Veja `specs/pending/example-feature.yaml` - pipeline de 5 stages:
-1. `spec_refinement` (Claude Opus) - refina spec
-2. `backend_impl` (Kiro Sonnet) - backend
-3. `frontend_impl` (Copilot GPT-4o) - frontend
-4. `goldfish_review` (Claude Sonnet) - review sem contexto do dev
-5. `pr_creation` (Claude Haiku) - commit + PR
+Exemplo de saída:
+```
+[multi-run] Encontradas 3 specs pendentes.
+✅ feature-a.yaml: concluído com sucesso
+❌ feature-b.yaml: erro no pipeline: ...
+✅ feature-c.yaml: concluído com sucesso
+[multi-run] Todas as specs foram processadas.
+```
+
+## Comandos
+
+| Comando | Propósito |
+|---------|-----------|
+| `agentfactory run <spec>` | Executa uma única spec |
+| `agentfactory multi-run` | Executa múltiplas specs em paralelo |
+| `agentfactory test` | Self-check de integridade |
