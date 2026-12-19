@@ -1,0 +1,29 @@
+agentfactory:
+  root: "{{AGENTFACTORY_ROOT}}"
+  specs_dir: "{{AGENTFACTORY_ROOT}}/specs"
+
+  # Suas skills - configure os nomes/caminhos
+  skills:
+    spec_creation: ""        # ex: "minha-skill-spec-creator"
+    code_review: ""          # ex: "minha-skill-goldfish-review"
+    pr_creation: ""          # ex: "minha-skill-pr-manager"
+    spec_validation: ""      # ex: "minha-skill-spec-validator"
+
+  harnesses:
+    kiro:
+      cli: "kiro"
+      models: ["sonnet-4", "opus-4", "haiku-3.5"]
+      watcher_interval: 1000ms
+    copilot:
+      cli: "gh copilot"
+      models: ["gpt-4o", "gpt-4o-mini", "o1-preview"]
+      watcher_interval: 1000ms
+    claude:
+      cli: "claude"
+      models: ["opus-4", "sonnet-4", "haiku-3.5"]
+      watcher_interval: 1000ms
+
+  hooks:
+    on_spec_approved: true
+    on_stage_complete: true
+    on_pr_created: true

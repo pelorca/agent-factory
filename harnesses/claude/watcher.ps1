@@ -1,0 +1,66 @@
+#!/usr/bin/env pwsh
+# Claude File Watcher - Windows (FileSystemWatcher)
+
+$AGENTFACTORY_ROOT = $env:AGENTFACTORY_ROOT
+. "$AGENTFACTORY_ROOT/engine/load-config.ps1"
+. "$AGENTFACTORY_ROOT/engine/load-skills.ps1"
+
+$WATCH_DIR = $SPECS_DIR
+$HARNESS_NAME = "claude"
+$STATE_FILE = "$AGENTFACTORY_ROOT/engine/state.json"
+
+function Log { Write-Host "[$(Get-Date -Format 'HH:mm:ss')] [$HARNESS_NAME] $args" }
+
+function Is-MyTurn($triggerFile) {
+    $specFile = Find-SpecForTrigger $triggerFile
+    if (-not $specFile) { return $false }
+
+    $currentStage = Get-CurrentStage $specFile
+    $stageHarness = (Get-Content $specFile -Raw | yq -r ".stages[] | select(.name == \"$currentStage\") | .harness")
+    return $stageHarness -eq "claude"
+}
+
+function Execute-Stage($triggerFile) {
+    $specFile = Find-SpecForTrigger $triggerFile
+    $stageName = Get-CurrentStage $specFile
+    $skillKey = Get-SkillsForStage $specFile $stageName
+    $skillCmd = Get-SkillCmd $skillKey
+    $triggerFilePattern = (Get-Content $specFile -Raw | yq -r ".stages[] | select(.name == \"$stageName\") | .trigger_file")
+
+    Log "Executando stage: $stageName"
+    & "$AGENTFACTORY_ROOT/harnesses/claude/invoke.ps1" `
+        -Spec $specFile `
+        -Stage $stageName `
+        -Skill $skillCmd `
+        -TriggerFile $triggerFilePattern
+}
+
+Log "Iniciando watcher Claude em $WATCH_DIR"
+
+$watcher = New-Object System.IO.FileSystemWatcher
+$watcher.Path = $WATCH_DIR
+$watcher.IncludeSubdirectories = $true
+$watcher.EnableRaisingEvents = $true
+$watcher.NotifyFilter = [IO.NotifyFilters]'FileName, LastWrite'
+
+$action = {
+    $triggerFile = $Event.SourceEventArgs.FullPath
+    if (Test-Path $triggerFile -and ($triggerFile -like "*.done" -or $triggerFile -like "*trigger_*")) {
+        if (Is-MyTurn $triggerFile) {
+            Log "Trigger detectado: $triggerFile"
+            Execute-Stage $triggerFile
+        }
+    }
+}
+
+Register-ObjectEvent -InputObject $watcher -EventName Created -Action $action | Out-Null
+Register-ObjectEvent -InputObject $watcher -EventName Changed -Action $action | Out-Null
+
+Log "Watcher ativo. Pressione Ctrl+C para parar."
+try {
+    while ($true) { Start-Sleep -Seconds 10 }
+} finally {
+    Unregister-Event -SourceIdentifier "FileCreated" -ErrorAction SilentlyContinue
+    Unregister-Event -SourceIdentifier "FileChanged" -ErrorAction SilentlyContinue
+    $watcher.Dispose()
+}
