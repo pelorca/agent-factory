@@ -34,6 +34,7 @@ function Check-Deps {
 
 function Create-Structure {
     $dirs = @("engine", "specs\pending", "specs\approved", "specs\done", "specs\review", "specs\archive",
+              "specs\pause", "specs\error",
               "harnesses\kiro", "harnesses\copilot", "harnesses\claude", "skills", "hooks", "logs")
     foreach ($dir in $dirs) {
         New-Item -ItemType Directory -Force -Path "$AgentFactoryRoot\$dir" | Out-Null
@@ -54,21 +55,30 @@ function Create-Services {
         return
     }
 
-    foreach ($harness in @("kiro", "copilot", "claude")) {
-        $serviceName = "AgentFactory-$harness"
-        $scriptPath = "$AgentFactoryRoot\harnesses\$harness\watcher.ps1"
-        $wrapperPath = "$AgentFactoryRoot\harnesses\$harness\service-wrapper.ps1"
+    $watchers = @(
+        @{ Name = "kiro"; Script = "harnesses\kiro\watcher.ps1" },
+        @{ Name = "copilot"; Script = "harnesses\copilot\watcher.ps1" },
+        @{ Name = "claude"; Script = "harnesses\claude\watcher.ps1" },
+        @{ Name = "approved-watcher"; Script = "hooks\on-spec-approved-watcher.ps1" }
+    )
+
+    foreach ($w in $watchers) {
+        $serviceName = "AgentFactory-$($w.Name)"
+        $scriptPath = "$AgentFactoryRoot\$($w.Script)"
+        $wrapperPath = "$AgentFactoryRoot\$($w.Script).service-wrapper.ps1"
+        $wrapperDir = Split-Path $wrapperPath
+        New-Item -ItemType Directory -Force -Path $wrapperDir -ErrorAction SilentlyContinue | Out-Null
 
         @"
 `$env:AGENTFACTORY_ROOT = "$AgentFactoryRoot"
-& "`$AgentFactoryRoot\harnesses\$harness\watcher.ps1"
+& "`$AgentFactoryRoot\$($w.Script)"
 "@ | Set-Content $wrapperPath
 
         & nssm install $serviceName "powershell.exe" "-ExecutionPolicy Bypass -File `"$wrapperPath`""
         & nssm set $serviceName AppEnvironmentExtra "AGENTFACTORY_ROOT=$AgentFactoryRoot"
-        & nssm set $serviceName Description "AgentFactory $harness Watcher"
-        & nssm set $serviceName AppStdout "$AgentFactoryRoot\logs\$harness.log"
-        & nssm set $serviceName AppStderr "$AgentFactoryRoot\logs\$harness.error.log"
+        & nssm set $serviceName Description "AgentFactory $($w.Name) Watcher"
+        & nssm set $serviceName AppStdout "$AgentFactoryRoot\logs\$($w.Name).log"
+        & nssm set $serviceName AppStderr "$AgentFactoryRoot\logs\$($w.Name).error.log"
         & nssm start $serviceName
 
         Write-Host "✅ Serviço $serviceName criado e iniciado" -ForegroundColor Green
@@ -101,11 +111,11 @@ Setup-Profile
 Write-Host ""
 Write-Host "✅ Instalação completa!" -ForegroundColor Green
 Write-Host "📁 Specs em: $AgentFactoryRoot\specs\pending\" -ForegroundColor Cyan
-Write-Host "🔧 Serviços Windows: AgentFactory-kiro, AgentFactory-copilot, AgentFactory-claude" -ForegroundColor Cyan
+Write-Host "🔧 Serviços Windows: AgentFactory-kiro, AgentFactory-copilot, AgentFactory-claude, AgentFactory-approved-watcher" -ForegroundColor Cyan
 Write-Host "📝 Logs em: $AgentFactoryRoot\logs\" -ForegroundColor Cyan
 Write-Host ""
 Write-Host "🚀 Para testar:" -ForegroundColor Yellow
 Write-Host "   Copy-Item sua-spec.yaml $AgentFactoryRoot\specs\pending\" -ForegroundColor Yellow
 Write-Host "   Move-Item $AgentFactoryRoot\specs\pending\sua-spec.yaml $AgentFactoryRoot\specs\approved\" -ForegroundColor Yellow
 Write-Host ""
-Write-Host "🔄 Para reiniciar watchers: Restart-Service AgentFactory-kiro, AgentFactory-copilot, AgentFactory-claude" -ForegroundColor Yellow
+Write-Host "🔄 Para reiniciar watchers: Restart-Service AgentFactory-kiro, AgentFactory-copilot, AgentFactory-claude, AgentFactory-approved-watcher" -ForegroundColor Yellow

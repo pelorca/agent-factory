@@ -8,7 +8,8 @@ param(
     [string]$Input,
     [string]$Output,
     [string]$Skill,
-    [string]$TriggerFile
+    [string]$TriggerFile,
+    [string]$PauseBeforeNext = ""
 )
 
 $AGENTFACTORY_ROOT = $env:AGENTFACTORY_ROOT
@@ -42,11 +43,22 @@ if ($Skill -and $Skill -ne "null") {
 }
 
 Log "Executando GitHub Copilot CLI..."
-if (Get-Command gh -ErrorAction SilentlyContinue) {
-    $prompt | gh copilot suggest --prompt-stdin
-} else {
-    Log "GitHub Copilot CLI não encontrado, simulando..."
-    $prompt | Set-Content "$outputResolved/copilot-prompt.md"
+$execError = $null
+try {
+    if (Get-Command gh -ErrorAction SilentlyContinue) {
+        $prompt | gh copilot suggest --prompt-stdin
+    } else {
+        Log "GitHub Copilot CLI não encontrado, simulando..."
+        $prompt | Set-Content "$outputResolved/copilot-prompt.md"
+    }
+} catch {
+    $execError = $_.Exception.Message
+}
+
+if ($execError) {
+    Log "ERRO: $execError"
+    & "$AGENTFACTORY_ROOT\hooks\on-stage-error.ps1" $SpecFile $StageName $execError
+    exit 1
 }
 
 if ($TriggerFile -and $TriggerFile -ne "null") {
@@ -54,6 +66,16 @@ if ($TriggerFile -and $TriggerFile -ne "null") {
     New-Item -ItemType Directory -Force -Path (Split-Path $triggerResolved) | Out-Null
     New-Item -ItemType File -Force -Path $triggerResolved | Out-Null
     Log "Trigger file criado: $triggerResolved"
+}
+
+& "$AGENTFACTORY_ROOT\hooks\on-stage-complete.ps1" $TriggerFile | Out-Null
+
+if ($PauseBeforeNext -eq "true") {
+    Log "Pausa antes do próximo stage. Criando arquivo de pausa..."
+    $pauseFile = "$AGENTFACTORY_ROOT\specs\pause\$StageName.resume"
+    New-Item -ItemType Directory -Force -Path (Split-Path $pauseFile) | Out-Null
+    New-Item -ItemType File -Force -Path $pauseFile | Out-Null
+    Log "Aguardando remoção de: $pauseFile"
 }
 
 Log "Stage concluído"

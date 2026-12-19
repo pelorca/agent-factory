@@ -1,0 +1,81 @@
+#!/usr/bin/env pwsh
+# Claude Harness Invoke - Windows
+
+param(
+    [string]$SpecFile,
+    [string]$StageName,
+    [string]$Model,
+    [string]$Input,
+    [string]$Output,
+    [string]$Skill,
+    [string]$TriggerFile,
+    [string]$PauseBeforeNext = ""
+)
+
+$AGENTFACTORY_ROOT = $env:AGENTFACTORY_ROOT
+. "$AGENTFACTORY_ROOT/engine/load-config.ps1"
+. "$AGENTFACTORY_ROOT/engine/load-skills.ps1"
+
+function Log { Write-Host "[$(Get-Date -Format 'HH:mm:ss')] [claude] $args" }
+
+Log "Iniciando stage: $StageName (model: $Model)"
+
+$inputResolved = $ExecutionContext.InvokeCommand.ExpandString($Input)
+$outputResolved = $ExecutionContext.InvokeCommand.ExpandString($Output)
+
+New-Item -ItemType Directory -Force -Path (Split-Path $outputResolved) | Out-Null
+
+$prompt = Get-Content "$AGENTFACTORY_ROOT/harnesses/claude/prompt-template.md" -Raw
+$prompt = $prompt -replace '{{SPEC_FILE}}', $SpecFile
+$prompt = $prompt -replace '{{STAGE_NAME}}', $StageName
+$prompt = $prompt -replace '{{INPUT}}', $inputResolved
+$prompt = $prompt -replace '{{OUTPUT}}', $outputResolved
+$prompt = $prompt -replace '{{MODEL}}', $Model
+
+if ($Skill -and $Skill -ne "null") {
+    if ($Skill -like "skill:*") {
+        $prompt += "`n`nUse a skill: $($Skill -replace 'skill:', '')"
+    } elseif (Test-Path $Skill) {
+        $prompt += "`n`nExecute a skill em: $Skill"
+    } else {
+        $prompt += "`n`nExecute: $Skill"
+    }
+}
+
+Log "Executando Claude Code CLI..."
+$execError = $null
+try {
+    if (Get-Command claude -ErrorAction SilentlyContinue) {
+        $prompt | claude -p --model $Model
+    } else {
+        Log "Claude CLI não encontrado, simulando..."
+        $prompt | Set-Content "$outputResolved/claude-prompt.md"
+    }
+} catch {
+    $execError = $_.Exception.Message
+}
+
+if ($execError) {
+    Log "ERRO: $execError"
+    & "$AGENTFACTORY_ROOT\hooks\on-stage-error.ps1" $SpecFile $StageName $execError
+    exit 1
+}
+
+if ($TriggerFile -and $TriggerFile -ne "null") {
+    $triggerResolved = $ExecutionContext.InvokeCommand.ExpandString($TriggerFile)
+    New-Item -ItemType Directory -Force -Path (Split-Path $triggerResolved) | Out-Null
+    New-Item -ItemType File -Force -Path $triggerResolved | Out-Null
+    Log "Trigger file criado: $triggerResolved"
+}
+
+& "$AGENTFACTORY_ROOT\hooks\on-stage-complete.ps1" $TriggerFile | Out-Null
+
+if ($PauseBeforeNext -eq "true") {
+    Log "Pausa antes do próximo stage. Criando arquivo de pausa..."
+    $pauseFile = "$AGENTFACTORY_ROOT\specs\pause\$StageName.resume"
+    New-Item -ItemType Directory -Force -Path (Split-Path $pauseFile) | Out-Null
+    New-Item -ItemType File -Force -Path $pauseFile | Out-Null
+    Log "Aguardando remoção de: $pauseFile"
+}
+
+Log "Stage concluído"

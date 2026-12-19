@@ -1,5 +1,6 @@
 #!/usr/bin/env pwsh
 # Copilot File Watcher - Windows (FileSystemWatcher)
+# Com state-lock para prevenir race condition
 
 $AGENTFACTORY_ROOT = $env:AGENTFACTORY_ROOT
 . "$AGENTFACTORY_ROOT/engine/load-config.ps1"
@@ -7,7 +8,8 @@ $AGENTFACTORY_ROOT = $env:AGENTFACTORY_ROOT
 
 $WATCH_DIR = $SPECS_DIR
 $HARNESS_NAME = "copilot"
-$STATE_FILE = "$AGENTFACTORY_ROOT/engine/state.json"
+$STATE_FILE = "$AGENTFACTORY_ROOT\engine\state.json"
+$LOCK_SCRIPT = "$AGENTFACTORY_ROOT\engine\state-lock.ps1"
 
 function Log { Write-Host "[$(Get-Date -Format 'HH:mm:ss')] [$HARNESS_NAME] $args" }
 
@@ -26,13 +28,15 @@ function Execute-Stage($triggerFile) {
     $skillKey = Get-SkillsForStage $specFile $stageName
     $skillCmd = Get-SkillCmd $skillKey
     $triggerFilePattern = (Get-Content $specFile -Raw | yq -r ".stages[] | select(.name == \"$stageName\") | .trigger_file")
+    $pauseNext = (Get-Content $specFile -Raw | yq -r ".stages[] | select(.name == \"$stageName\") | .pause_before_next // 'false'")
 
     Log "Executando stage: $stageName"
-    & "$AGENTFACTORY_ROOT/harnesses/copilot/invoke.ps1" `
+    & "$AGENTFACTORY_ROOT\harnesses\copilot\invoke.ps1" `
         -Spec $specFile `
         -Stage $stageName `
         -Skill $skillCmd `
-        -TriggerFile $triggerFilePattern
+        -TriggerFile $triggerFilePattern `
+        -PauseBeforeNext $pauseNext
 }
 
 Log "Iniciando watcher Copilot em $WATCH_DIR"
@@ -46,9 +50,11 @@ $watcher.NotifyFilter = [IO.NotifyFilters]'FileName, LastWrite'
 $action = {
     $triggerFile = $Event.SourceEventArgs.FullPath
     if (Test-Path $triggerFile -and ($triggerFile -like "*.done" -or $triggerFile -like "*trigger_*")) {
-        if (Is-MyTurn $triggerFile) {
-            Log "Trigger detectado: $triggerFile"
-            Execute-Stage $triggerFile
+        & $LOCK_SCRIPT -ScriptBlock {
+            if (Is-MyTurn $triggerFile) {
+                Log "Trigger detectado: $triggerFile"
+                Execute-Stage $triggerFile
+            }
         }
     }
 }

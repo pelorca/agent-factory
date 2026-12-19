@@ -8,7 +8,8 @@ param(
     [string]$Input,
     [string]$Output,
     [string]$Skill,
-    [string]$TriggerFile
+    [string]$TriggerFile,
+    [string]$PauseBeforeNext = ""
 )
 
 $AGENTFACTORY_ROOT = $env:AGENTFACTORY_ROOT
@@ -43,13 +44,24 @@ if ($Skill -and $Skill -ne "null") {
     }
 }
 
-# Executa Kiro
+# Executa Kiro com tratamento de erro
 Log "Executando Kiro CLI..."
-if (Get-Command kiro -ErrorAction SilentlyContinue) {
-    $prompt | kiro --model $Model --prompt-stdin
-} else {
-    Log "Kiro CLI não encontrado, simulando..."
-    $prompt | Set-Content "$outputResolved/kiro-prompt.md"
+$execError = $null
+try {
+    if (Get-Command kiro -ErrorAction SilentlyContinue) {
+        $prompt | kiro --model $Model --prompt-stdin
+    } else {
+        Log "Kiro CLI não encontrado, simulando..."
+        $prompt | Set-Content "$outputResolved/kiro-prompt.md"
+    }
+} catch {
+    $execError = $_.Exception.Message
+}
+
+if ($execError) {
+    Log "ERRO: $execError"
+    & "$AGENTFACTORY_ROOT\hooks\on-stage-error.ps1" $SpecFile $StageName $execError
+    exit 1
 }
 
 # Cria trigger file para próximo stage
@@ -58,6 +70,18 @@ if ($TriggerFile -and $TriggerFile -ne "null") {
     New-Item -ItemType Directory -Force -Path (Split-Path $triggerResolved) | Out-Null
     New-Item -ItemType File -Force -Path $triggerResolved | Out-Null
     Log "Trigger file criado: $triggerResolved"
+}
+
+# Chama hook de stage completo
+& "$AGENTFACTORY_ROOT\hooks\on-stage-complete.ps1" $TriggerFile | Out-Null
+
+# Pausa se configurado
+if ($PauseBeforeNext -eq "true") {
+    Log "Pausa antes do próximo stage. Criando arquivo de pausa..."
+    $pauseFile = "$AGENTFACTORY_ROOT\specs\pause\$StageName.resume"
+    New-Item -ItemType Directory -Force -Path (Split-Path $pauseFile) | Out-Null
+    New-Item -ItemType File -Force -Path $pauseFile | Out-Null
+    Log "Aguardando remoção de: $pauseFile"
 }
 
 Log "Stage concluído"

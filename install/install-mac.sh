@@ -34,7 +34,7 @@ check_deps() {
 }
 
 create_structure() {
-    mkdir -p "$AGENTFACTORY_ROOT"/{engine,specs/{pending,approved,done,review,archive},harnesses/{kiro,copilot,claude},skills,hooks,logs}
+    mkdir -p "$AGENTFACTORY_ROOT"/{engine,specs/{pending,approved,done,review,archive,pause,error},harnesses/{kiro,copilot,claude},skills,hooks,logs}
 }
 
 copy_files() {
@@ -56,28 +56,53 @@ create_launch_agents() {
     mkdir -p "$plist_dir"
 
     for harness in kiro copilot claude; do
-        cat > "$plist_dir/com.agentfactory.$harness.plist" <<EOF
+        cat > "$plist_dir/com.agentfactory.$harness.plist" <<'PLISTEOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>Label</key><string>com.agentfactory.$harness</string>
+    <key>Label</key><string>com.agentfactory.HARNESS_PLACEHOLDER</string>
     <key>ProgramArguments</key>
     <array>
-        <string>$AGENTFACTORY_ROOT/harnesses/$harness/watcher.sh</string>
+        <string>AF_ROOT_PLACEHOLDER/harnesses/HARNESS_PLACEHOLDER/watcher.sh</string>
     </array>
     <key>RunAtLoad</key><true/>
     <key>KeepAlive</key><true/>
     <key>EnvironmentVariables</key>
     <dict>
-        <key>AGENTFACTORY_ROOT</key><string>$AGENTFACTORY_ROOT</string>
+        <key>AGENTFACTORY_ROOT</key><string>AF_ROOT_PLACEHOLDER</string>
     </dict>
-    <key>StandardOutPath</key><string>$AGENTFACTORY_ROOT/logs/$harness.log</string>
-    <key>StandardErrorPath</key><string>$AGENTFACTORY_ROOT/logs/$harness.error.log</string>
+    <key>StandardOutPath</key><string>AF_ROOT_PLACEHOLDER/logs/HARNESS_PLACEHOLDER.log</string>
+    <key>StandardErrorPath</key><string>AF_ROOT_PLACEHOLDER/logs/HARNESS_PLACEHOLDER.error.log</string>
 </dict>
 </plist>
-EOF
+PLISTEOF
+        sed -i "s|HARNESS_PLACEHOLDER|$harness|g" "$plist_dir/com.agentfactory.$harness.plist"
+        sed -i "s|AF_ROOT_PLACEHOLDER|$AGENTFACTORY_ROOT|g" "$plist_dir/com.agentfactory.$harness.plist"
     done
+
+    cat > "$plist_dir/com.agentfactory.approved-watcher.plist" <<'PLISTEOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key><string>com.agentfactory.approved-watcher</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>AF_ROOT_PLACEHOLDER/hooks/on-spec-approved-watcher.sh</string>
+    </array>
+    <key>RunAtLoad</key><true/>
+    <key>KeepAlive</key><true/>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>AGENTFACTORY_ROOT</key><string>AF_ROOT_PLACEHOLDER</string>
+    </dict>
+    <key>StandardOutPath</key><string>AF_ROOT_PLACEHOLDER/logs/approved-watcher.log</string>
+    <key>StandardErrorPath</key><string>AF_ROOT_PLACEHOLDER/logs/approved-watcher.error.log</string>
+</dict>
+</plist>
+PLISTEOF
+    sed -i "s|AF_ROOT_PLACEHOLDER|$AGENTFACTORY_ROOT|g" "$plist_dir/com.agentfactory.approved-watcher.plist"
 
     mkdir -p "$AGENTFACTORY_ROOT/logs"
 }
@@ -87,6 +112,9 @@ load_launch_agents() {
         launchctl unload "$HOME/Library/LaunchAgents/com.agentfactory.$harness.plist" 2>/dev/null || true
         launchctl load "$HOME/Library/LaunchAgents/com.agentfactory.$harness.plist"
     done
+
+    launchctl unload "$HOME/Library/LaunchAgents/com.agentfactory.approved-watcher.plist" 2>/dev/null || true
+    launchctl load "$HOME/Library/LaunchAgents/com.agentfactory.approved-watcher.plist"
 }
 
 setup_shell() {
@@ -111,7 +139,7 @@ setup_shell
 echo ""
 echo "✅ Instalação completa!"
 echo "📁 Specs em: $AGENTFACTORY_ROOT/specs/pending/"
-echo "🔧 Watchers rodando como LaunchAgents (kiro, copilot, claude)"
+echo "🔧 Watchers rodando como LaunchAgents (kiro, copilot, claude, approved-watcher)"
 echo "📝 Logs em: $AGENTFACTORY_ROOT/logs/"
 echo ""
 echo "🚀 Para testar:"

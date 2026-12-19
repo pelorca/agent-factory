@@ -14,6 +14,7 @@ INPUT=""
 OUTPUT=""
 SKILL_CMD=""
 TRIGGER_FILE=""
+PAUSE_BEFORE_NEXT=""
 
 while [[ $# -gt 0 ]]; do
     case $1 in
@@ -24,6 +25,7 @@ while [[ $# -gt 0 ]]; do
         --output) OUTPUT="$2"; shift 2 ;;
         --skill) SKILL_CMD="$2"; shift 2 ;;
         --trigger-file) TRIGGER_FILE="$2"; shift 2 ;;
+        --pause-before-next) PAUSE_BEFORE_NEXT="$2"; shift 2 ;;
         *) shift ;;
     esac
 done
@@ -57,11 +59,20 @@ if [[ -n "$SKILL_CMD" && "$SKILL_CMD" != "null" ]]; then
 fi
 
 log "Executando Claude Code CLI..."
+EXEC_ERROR=""
 if command -v claude &> /dev/null; then
-    echo "$PROMPT" | claude -p --model "$MODEL"
+    if ! echo "$PROMPT" | claude -p --model "$MODEL"; then
+        EXEC_ERROR="Claude CLI falhou com código de saída $?"
+    fi
 else
     log "Claude CLI não encontrado, simulando..."
     echo "$PROMPT" > "$OUTPUT_RESOLVED/claude-prompt.md"
+fi
+
+if [[ -n "$EXEC_ERROR" ]]; then
+    log "ERRO: $EXEC_ERROR"
+    "$AGENTFACTORY_ROOT/hooks/on-stage-error.sh" "$SPEC_FILE" "$STAGE_NAME" "$EXEC_ERROR"
+    exit 1
 fi
 
 if [[ -n "$TRIGGER_FILE" && "$TRIGGER_FILE" != "null" ]]; then
@@ -69,6 +80,16 @@ if [[ -n "$TRIGGER_FILE" && "$TRIGGER_FILE" != "null" ]]; then
     mkdir -p "$(dirname "$TRIGGER_RESOLVED")"
     touch "$TRIGGER_RESOLVED"
     log "Trigger file criado: $TRIGGER_RESOLVED"
+fi
+
+"$AGENTFACTORY_ROOT/hooks/on-stage-complete.sh" "$TRIGGER_FILE" || true
+
+if [[ "$PAUSE_BEFORE_NEXT" == "true" ]]; then
+    log "Pausa antes do próximo stage. Criando arquivo de pausa..."
+    PAUSE_FILE="$AGENTFACTORY_ROOT/specs/pause/${STAGE_NAME}.resume"
+    mkdir -p "$(dirname "$PAUSE_FILE")"
+    touch "$PAUSE_FILE"
+    log "Aguardando remoção de: $PAUSE_FILE"
 fi
 
 log "Stage concluído"
