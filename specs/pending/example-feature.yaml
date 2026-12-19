@@ -1,0 +1,61 @@
+# Exemplo de Spec - Copie para specs/pending/ e renomeie
+# Após editar, mova para specs/approved/ para iniciar o pipeline
+
+spec_id: "example-feature"
+title: "Exemplo: Feature com multi-harness"
+entry_point: "kiro"
+default_model: "kiro/sonnet-4"
+
+# SKILLS INJECTION POINTS
+# Descomente e configure com os nomes das SUAS skills
+# skills:
+#   spec_creation: "minha-skill-spec-creator"
+#   code_review: "minha-skill-goldfish-review"
+#   pr_creation: "minha-skill-pr-manager"
+#   spec_validation: "minha-skill-spec-validator"
+
+stages:
+  - name: "spec_refinement"
+    harness: "claude"
+    model: "claude/opus-4"
+    # skill: "spec_creation"
+    input: "specs/pending/example-feature.yaml"
+    output: "specs/approved/example-feature.yaml"
+    trigger_file: "specs/approved/example-feature.yaml"
+    next: "backend_impl"
+
+  - name: "backend_impl"
+    harness: "kiro"
+    model: "kiro/sonnet-4"
+    input: "specs/approved/example-feature.yaml"
+    output: "specs/done/example-feature/backend/"
+    trigger_file: "specs/done/example-feature/backend/.done"
+    next: "frontend_impl"
+
+  - name: "frontend_impl"
+    harness: "copilot"
+    model: "copilot/gpt-4o"
+    input: "specs/done/example-feature/backend/"
+    output: "specs/done/example-feature/frontend/"
+    trigger_file: "specs/done/example-feature/frontend/.done"
+    next: "goldfish_review"
+
+  - name: "goldfish_review"
+    harness: "claude"
+    model: "claude/sonnet-4"
+    # skill: "code_review"
+    input:
+      - "specs/approved/example-feature.yaml"
+      - "specs/done/example-feature/"
+    output: "specs/review/example-feature.md"
+    trigger_file: "specs/review/example-feature.md"
+    next: "pr_creation"
+
+  - name: "pr_creation"
+    harness: "claude"
+    model: "claude/haiku-3.5"
+    # skill: "pr_creation"
+    input: "specs/done/example-feature/"
+    output: "pr:#123"
+    trigger_file: "specs/archive/example-feature.yaml"
+    next: null
