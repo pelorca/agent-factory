@@ -5,10 +5,14 @@
 /specs/done/*/
 /specs/review/*/
 /specs/archive/*/
+/specs/pause/*/
+/specs/error/*/
 !/specs/approved/.keep
 !/specs/done/.keep
 !/specs/review/.keep
 !/specs/archive/.keep
+!/specs/pause/.keep
+!/specs/error/.keep
 *.log
 *.pid
 .DS_Store
