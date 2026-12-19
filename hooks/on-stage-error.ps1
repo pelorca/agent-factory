@@ -10,6 +10,7 @@ param(
 
 $AGENTFACTORY_ROOT = $env:AGENTFACTORY_ROOT
 . "$AGENTFACTORY_ROOT/engine/load-config.ps1"
+. "$AGENTFACTORY_ROOT/engine/notify.ps1"
 
 function Log { Write-Host "[$(Get-Date -Format 'HH:mm:ss')] [hook:stage-error] $args" }
 
@@ -34,6 +35,9 @@ $state = @{
     failed_at = Get-Date -Format u
 }
 $state | ConvertTo-Json | Set-Content $stateFile
+
+# Notifica desktop (erro com som de alerta)
+Notify "ERRO no Stage" "$StageName - $(Split-Path $SpecFile -Leaf)"
 
 Log "Spec copiada para: $errorFile"
 Log "Pipeline parado. Resolver manualmente ou corrigir e reexecutar."

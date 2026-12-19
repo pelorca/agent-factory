@@ -6,6 +6,7 @@ param([string]$SpecFile)
 
 $AGENTFACTORY_ROOT = $env:AGENTFACTORY_ROOT
 . "$AGENTFACTORY_ROOT/engine/load-config.ps1"
+. "$AGENTFACTORY_ROOT/engine/notify.ps1"
 
 function Log { Write-Host "[$(Get-Date -Format 'HH:mm:ss')] [hook:spec-approved] $args" }
 
@@ -18,6 +19,9 @@ if ($env:SKILL_SPEC_VALIDATION -and $env:SKILL_SPEC_VALIDATION -ne "null") {
         & "$AGENTFACTORY_ROOT/skills/$env:SKILL_SPEC_VALIDATION/main.ps1" $SpecFile
     }
 }
+
+# Notifica desktop
+Notify "Spec Aprovada" (Split-Path $SpecFile -Leaf)
 
 # Notifica watchers (cria trigger_file do primeiro stage)
 $firstStage = (Get-Content $SpecFile -Raw | yq -r '.stages[0].name')

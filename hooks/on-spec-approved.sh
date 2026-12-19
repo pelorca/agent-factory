@@ -6,6 +6,7 @@ set -euo pipefail
 
 AGENTFACTORY_ROOT="${AGENTFACTORY_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 source "$AGENTFACTORY_ROOT/engine/load-config.sh"
+source "$AGENTFACTORY_ROOT/engine/notify.sh"
 
 SPEC_FILE="$1"
 
@@ -20,6 +21,9 @@ if [[ -n "$SKILL_SPEC_VALIDATION" && "$SKILL_SPEC_VALIDATION" != "null" ]]; then
         "$AGENTFACTORY_ROOT/skills/$SKILL_SPEC_VALIDATION/main.sh" "$SPEC_FILE"
     fi
 fi
+
+# Notifica desktop
+notify "Spec Aprovada" "$(basename "$SPEC_FILE")" "default"
 
 # Notifica watchers (cria trigger_file do primeiro stage)
 FIRST_STAGE=$(yq -r '.stages[0].name' "$SPEC_FILE")

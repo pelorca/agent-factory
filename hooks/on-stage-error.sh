@@ -6,6 +6,7 @@ set -euo pipefail
 
 AGENTFACTORY_ROOT="${AGENTFACTORY_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 source "$AGENTFACTORY_ROOT/engine/load-config.sh"
+source "$AGENTFACTORY_ROOT/engine/notify.sh"
 
 SPEC_FILE="$1"
 STAGE_NAME="$2"
@@ -33,6 +34,9 @@ jq -n \
     --arg error_file "$ERROR_FILE" \
     '{current_spec: $spec, current_stage: $stage, error: $error, error_file: $error_file, failed_at: (now | todate)}' \
     > "$STATE_FILE"
+
+# Notifica desktop (erro com som de alerta)
+notify "ERRO no Stage" "$STAGE_NAME - $(basename "$SPEC_FILE")" "Basso"
 
 log "Spec copiada para: $ERROR_FILE"
 log "Pipeline parado. Resolver manualmente ou corrigir e reexecutar."
