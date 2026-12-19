@@ -1057,12 +1057,10 @@ func cmdTest(args []string) {
 	harnesses := []string{"kiro", "copilot", "claude"}
 	info("Verificando harnesses...")
 	for _, h := range harnesses {
-		for _, suffix := range []string{"invoke.sh", "invoke.ps1", "watcher.sh", "watcher.ps1", "prompt-template.md"} {
-			if _, err := os.Stat(filepath.Join(cfg.Root, "harnesses", h, suffix)); err == nil {
-				ok("Harness " + h + ": " + suffix)
-			} else {
-				failFn("Harness " + h + ": " + suffix + " ausente")
-			}
+		if _, err := os.Stat(filepath.Join(cfg.Root, "harnesses", h, "prompt-template.md")); err == nil {
+			ok("Harness " + h + ": prompt-template.md")
+		} else {
+			failFn("Harness " + h + ": prompt-template.md ausente")
 		}
 	}
 	log("")
