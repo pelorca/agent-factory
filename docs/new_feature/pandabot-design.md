@@ -168,6 +168,28 @@ Watchers nativos (FileSystemWatcher/fswatch):
 - Filtro por tipo: erro, conclusão, PR, review.
 - Botão "Limpar todas".
 
+### 7.5 Caixa de Entrada de Texto (Prompt Bar / Chat Input)
+
+**Container principal**
+- Formato retangular com cantos bem arredondados (border-radius).
+- Fundo branco, borda cinza fina e sombra sutil.
+- Layout dividido em duas linhas (vertical): área de texto no topo e barra de controles na base.
+
+**1. Área Superior — Input de Texto**
+- Campo de texto multilinha.
+- Placeholder em cinza: "Como posso ajudar você hoje?".
+
+**2. Barra Inferior — Controles e Ações**
+- Alinhado à esquerda:
+  - Botão de Anexo: ícone de adição (+) em preto, sem borda e sem fundo visível.
+  - Segmented Control (Toggle de Modo): container arredondado cinza claro com duas opções:
+    - Chat (ativo): fundo branco elevado, texto preto.
+    - Cowork (inativo): fundo transparente, texto preto.
+- Alinhado à direita:
+  - Seletor de Modelo/Esforço: texto horizontal exibindo "Sonnet 5.5" (preto) seguido de "Médio" (cinza).
+  - Entrada de Voz: ícone de microfone em contorno preto.
+  - Modo de Áudio/Conversa: ícone de ondas sonoras verticais (waveform) em preto.
+
 ---
 
 ## 8. Estrutura de Pastas

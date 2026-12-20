@@ -1,0 +1,565 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PandaBot — Fluxo Ativo e Aprovações Pendentes</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #f4f5f7;
+    --surface: #ffffff;
+    --border: #d8dadd;
+    --text: #171c23;
+    --text-muted: #6b7280;
+    --accent: #0f172a;
+    --success: #14532d;
+    --success-bg: #ecfdf5;
+    --danger: #7f1d1d;
+    --danger-bg: #fef2f2;
+    --warning: #78350f;
+    --warning-bg: #fffbeb;
+    --blue: #1e3a8a;
+    --blue-bg: #eff6ff;
+    --shadow: 0 8px 24px rgba(15, 23, 31, 0.08);
+    --radius: 12px;
+    --font: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: var(--font);
+    background: var(--bg);
+    color: var(--text);
+    margin: 0;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* ===== Header ===== */
+  header {
+    height: 56px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 24px;
+    box-shadow: 0 1px 2px rgba(15,23,31,0.04);
+    z-index: 20;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; color: var(--accent); }
+  .brand-dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 2px rgba(34,197,94,0.2); }
+  .header-actions { display: flex; gap: 10px; }
+  .btn-sm {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    padding: 6px 12px;
+    border-radius: 8px;
+    font-size: 13px;
+    cursor: pointer;
+    font-weight: 600;
+  }
+  .btn-sm:hover { background: #f1f5f9; }
+
+  /* ===== Shell ===== */
+  .shell {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  /* ===== Área principal ===== */
+  .main {
+    flex: 1;
+    overflow-y: auto;
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  .section-title {
+    font-size: 13px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .section-title .dot { width: 6px; height: 6px; border-radius: 50%; background: #22c55e; }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 16px;
+    width: 100%;
+  }
+
+  /* Card de spec em execução */
+  .spec-card {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    cursor: pointer;
+    transition: box-shadow .15s, border-color .15s, transform .1s;
+  }
+  .spec-card:hover { border-color: #94a3b8; box-shadow: 0 4px 12px rgba(15,23,31,0.06); transform: translateY(-2px); }
+  .spec-card:active { transform: translateY(0); }
+
+  .spec-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+  .spec-name { font-weight: 700; font-size: 14px; color: var(--accent); flex: 1; }
+  .spec-status {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    padding: 3px 8px;
+    border-radius: 6px;
+    white-space: nowrap;
+  }
+  .status-running { background: var(--blue-bg); color: var(--blue); }
+  .status-paused { background: var(--warning-bg); color: var(--warning); }
+  .status-idle { background: #eef0f3; color: var(--text-muted); }
+
+  .spec-meta { display: flex; gap: 10px; font-size: 11.5px; color: var(--text-muted); flex-wrap: wrap; }
+  .spec-meta b { color: var(--text); }
+
+  .spec-etapa {
+    font-weight: 600;
+    font-size: 12.5px;
+    color: var(--text);
+    margin-top: 2px;
+  }
+
+  .spec-log {
+    margin-top: 6px;
+    border: 1px solid #eef0f3;
+    border-radius: 8px;
+    background: #f8fafc;
+    padding: 8px 10px;
+    font-size: 11.5px;
+    color: var(--text-muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    line-height: 1.4;
+    max-height: 64px;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+  }
+  .spec-log.empty { color: #cbd5e1; font-style: italic; }
+
+  .spec-footer {
+    margin-top: 8px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  /* Empty state */
+  .empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 300px;
+    color: var(--text-muted);
+    text-align: center;
+  }
+  .empty-state .icon { font-size: 48px; opacity: 0.3; margin-bottom: 12px; }
+  .empty-state b { display: block; margin-top: 8px; color: var(--text); font-size: 15px; }
+
+  /* ===== Sidebar aprovações ===== */
+  .sidebar {
+    width: 380px;
+    background: var(--surface);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: var(--shadow);
+    z-index: 15;
+  }
+  .sidebar-header {
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: #f8fafc;
+  }
+  .sidebar-title { font-weight: 700; font-size: 15px; color: var(--accent); display: flex; align-items: center; gap: 8px; }
+  .sidebar-count { font-size: 12px; font-weight: 600; background: #eef0f3; color: var(--text-muted); padding: 2px 8px; border-radius: 999px; }
+  .sidebar-body { flex: 1; overflow-y: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; }
+
+  .req-card {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    cursor: pointer;
+    transition: box-shadow .15s, border-color .15s;
+  }
+  .req-card:hover { border-color: #94a3b8; box-shadow: 0 4px 12px rgba(15,23,31,0.06); }
+  .req-card.expanded { border-color: #3b82f6; box-shadow: 0 8px 20px rgba(59,130,246,0.10); }
+
+  .req-header {
+    padding: 12px 16px;
+    background: #f8fafc;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .req-spec { font-weight: 700; font-size: 13px; color: var(--accent); display: flex; align-items: center; gap: 8px; }
+  .req-stage { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-muted); background: #eef0f3; padding: 2px 8px; border-radius: 6px; }
+  .req-badge { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 6px; }
+  .req-badge.pending { background: var(--warning-bg); color: var(--warning); }
+  .req-badge.waiting { background: #e0e7ff; color: #3730a3; }
+
+  .chevron { width: 16px; height: 16px; border: 2px solid var(--text-muted); border-top: none; border-right: none; transform: rotate(-45deg); transition: transform .2s; }
+  .req-card.expanded .chevron { transform: rotate(135deg); }
+
+  .req-body { padding: 0; display: none; border-top: 1px solid var(--border); }
+  .req-card.expanded .req-body { display: block; }
+
+  .req-context { padding: 16px; border-bottom: 1px solid var(--border); background: #fafafa; }
+  .req-context b { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-muted); margin-bottom: 6px; }
+  .req-context p { font-size: 13px; color: var(--text); line-height: 1.5; white-space: pre-wrap; }
+
+  .req-input-area { padding: 16px; border-bottom: 1px solid var(--border); background: var(--surface); }
+  .req-input-area b { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-muted); margin-bottom: 8px; }
+  textarea.complementar { width: 100%; min-height: 80px; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-family: inherit; font-size: 13px; resize: vertical; margin-bottom: 12px; }
+  textarea.complementar:focus { outline: 2px solid #3b82f6; border-color: #3b82f6; }
+
+  .req-actions { padding: 14px 16px 16px 16px; display: flex; gap: 8px; justify-content: flex-end; background: #f8fafc; border-top: 1px solid var(--border); }
+  .btn-aprovar { background: var(--success); color: #fff; border: none; padding: 8px 16px; border-radius: 8px; font-weight: 700; font-size: 13px; cursor: pointer; }
+  .btn-aprovar:hover { filter: brightness(.95); }
+  .btn-rejeitar { background: var(--surface); color: var(--danger); border: 1px solid #fecaca; padding: 8px 16px; border-radius: 8px; font-weight: 700; font-size: 13px; cursor: pointer; }
+  .btn-rejeitar:hover { background: var(--danger-bg); }
+
+  /* ===== Modal de detalhe da spec ===== */
+  .overlay {
+    position: fixed; inset: 0; background: rgba(15,23,31,0.45); backdrop-filter: blur(4px);
+    display: none; align-items: center; justify-content: center; z-index: 100; padding: 24px;
+  }
+  .overlay.open { display: flex; }
+  .modal {
+    width: 100%; max-width: 700px; height: 80vh; max-height: 640px;
+    background: var(--surface); border-radius: 18px; border: 1px solid var(--border);
+    display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 40px rgba(15,23,31,0.15);
+    animation: slideUp .25s ease-out;
+  }
+  @keyframes slideUp { from { opacity:0; transform: translateY(20px); } to { opacity:1; transform: translateY(0); } }
+  .modal-header {
+    padding: 18px 22px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between;
+    background: #f8fafc;
+  }
+  .modal-title { font-weight: 700; font-size: 16px; color: var(--accent); display: flex; align-items: center; gap: 8px; }
+  .modal-close { border: none; background: transparent; color: var(--text-muted); font-size: 18px; cursor: pointer; line-height: 1; border-radius: 8px; padding: 4px; }
+  .modal-close:hover { background: #eef0f3; color: var(--text); }
+
+  .modal-body { flex: 1; overflow-y: auto; padding: 24px 22px; display: flex; flex-direction: column; gap: 20px; }
+
+  .anim-card {
+    border: 1px solid var(--border); border-radius: 14px; background: #fafafa; padding: 20px;
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  .anim-header { display: flex; justify-content: space-between; align-items: center; }
+  .anim-name { font-weight: 700; font-size: 14px; color: var(--text); }
+  .anim-stage { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--blue); background: var(--blue-bg); padding: 3px 10px; border-radius: 8px; }
+
+  .progress-row { display: flex; align-items: center; gap: 12px; }
+  .progress-bar { flex: 1; height: 8px; background: #eef0f3; border-radius: 4px; overflow: hidden; }
+  .progress-fill { height: 100%; background: linear-gradient(90deg, #3b82f6, #22c55e); width: 42%; border-radius: 4px; transition: width .6s ease; }
+  .progress-pct { font-size: 12px; font-weight: 700; color: var(--text-muted); min-width: 44px; text-align: right; }
+
+  .log-card {
+    border: 1px solid var(--border); border-radius: 12px; background: #0b1016; color: #e2e8f0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; padding: 14px 16px; max-height: 180px; overflow-y: auto; position: relative;
+  }
+  .log-line { margin: 0 0 6px 0; white-space: pre-wrap; line-height: 1.5; }
+  .log-line:last-child { margin-bottom: 0; }
+  .log-line.new { color: #22c55e; animation: fadeIn .4s ease; border-left: 2px solid #22c55e; padding-left: 8px; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
+  .log-ts { color: #64748b; margin-right: 8px; }
+
+  .modal-footer {
+    padding: 14px 22px; border-top: 1px solid var(--border); background: #f8fafc; display: flex; justify-content: flex-end; gap: 10px;
+  }
+  .btn-secondary { border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 8px 16px; border-radius: 8px; font-weight: 600; font-size: 13px; cursor: pointer; }
+  .btn-secondary:hover { background: #f1f5f9; }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 8px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+  @media (max-width: 900px) {
+    .sidebar { position: absolute; right: 0; top: 56px; height: calc(100vh - 56px); z-index: 20; transform: translatex(100%); transition: transform .2s; }
+    .sidebar.open { transform: translatex(0); }
+    .main { padding: 16px; }
+    .modal { height: 92vh; max-height: unset; margin: 16px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><div class="brand-dot"></div>PandaBot</div>
+  <div class="header-actions">
+    <button class="btn-sm">Dashboard</button>
+    <button class="btn-sm">Configurações</button>
+  </div>
+</header>
+
+<div class="shell">
+  <!-- Área principal: fluxo ativo -->
+  <div class="main">
+    <div class="section-title"><span class="dot"></span> Fluxo ativo</div>
+
+    <div class="grid" id="grid">
+      <!-- cards injetados por JS -->
+    </div>
+
+    <div class="empty-state" id="empty" style="display:none;">
+      <div class="icon">⟡</div>
+      <b>Nenhuma espec em execução no momento</b>
+      <div style="font-size:12.5px; margin-top:6px;">O loop segue normalmente até que um harness seja iniciado.</div>
+    </div>
+  </div>
+
+  <!-- Sidebar: aprovações pendentes -->
+  <div class="sidebar" id="sidebar">
+    <div class="sidebar-header">
+      <div class="sidebar-title"><span style="width:10px;height:10px;border-radius:50%;background:#f59e0b;box-shadow:0 0 0 2px rgba(245,158,11,0.2);"></span>Aprovações pendentes</div>
+      <div class="sidebar-count" id="count">3 pendentes</div>
+    </div>
+    <div class="sidebar-body">
+      <!-- req1 -->
+      <div class="req-card expanded" id="req1" onclick="toggleReq('req1')">
+        <div class="req-header">
+          <div class="req-spec"><span>📄</span> Pagamento Pix v2</div>
+          <div class="req-badge pending">Pendente</div>
+          <div class="chevron"></div>
+        </div>
+        <div class="req-body">
+          <div class="req-context">
+            <b>O que precisa ser aprovado</b>
+            <p>O harness gerou a integração com a API de pagamento Pix. Confirma os campos de callback e o tratamento de retry antes de avançar para o próximo estágio?</p>
+          </div>
+          <div class="req-input-area">
+            <b>Input complementar (opcional)</b>
+            <textarea class="complementar" placeholder="Digite ajustes, observações ou instruções para o harness..."></textarea>
+          </div>
+          <div class="req-actions">
+            <button class="btn-rejeitar" onclick="event.stopPropagation(); rejeitar('req1')">Rejeitar</button>
+            <button class="btn-aprovar" onclick="event.stopPropagation(); aprovar('req1')">Aprovar</button>
+          </div>
+        </div>
+      </div>
+      <!-- req2 -->
+      <div class="req-card" id="req2" onclick="toggleReq('req2')">
+        <div class="req-header">
+          <div class="req-spec"><span>📄</span> Relatório mensal PDF</div>
+          <div class="req-badge waiting">Aguardando resposta</div>
+          <div class="chevron"></div>
+        </div>
+        <div class="req-body">
+          <div class="req-context">
+            <b>O que precisa ser aprovado</b>
+            <p>O relatório mensal foi gerado com dados consolidados. O layout do cabeçalho precisa de ajuste de cor corporativa. Aprova a versão atual?</p>
+          </div>
+          <div class="req-input-area">
+            <b>Input complementar (opcional)</b>
+            <textarea class="complementar" placeholder="Digite ajustes, observações ou instruções para o harness..."></textarea>
+          </div>
+          <div class="req-actions">
+            <button class="btn-rejeitar" onclick="event.stopPropagation(); rejeitar('req2')">Rejeitar</button>
+            <button class="btn-aprovar" onclick="event.stopPropagation(); aprovar('req2')">Aprovar</button>
+          </div>
+        </div>
+      </div>
+      <!-- req3 -->
+      <div class="req-card" id="req3" onclick="toggleReq('req3')">
+        <div class="req-header">
+          <div class="req-spec"><span>📄</span> ETL de vendas</div>
+          <div class="req-badge pending">Pendente</div>
+          <div class="chevron"></div>
+        </div>
+        <div class="req-body">
+          <div class="req-context">
+            <b>O que precisa ser aprovado</b>
+            <p>O pipeline ETL processou 12.000 registros. Há 3 registros com divergência de CNPJ. Deseja prosseguir com o restante da espec?</p>
+          </div>
+          <div class="req-input-area">
+            <b>Input complementar (opcional)</b>
+            <textarea class="complementar" placeholder="Digite ajustes, observações ou instruções para o harness..."></textarea>
+          </div>
+          <div class="req-actions">
+            <button class="btn-rejeitar" onclick="event.stopPropagation(); rejeitar('req3')">Rejeitar</button>
+            <button class="btn-aprovar" onclick="event.stopPropagation(); aprovar('req3')">Aprovar</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal de detalhe da spec -->
+<div class="overlay" id="overlay">
+  <div class="modal" id="modal">
+    <div class="modal-header">
+      <div class="modal-title"><span id="modalIcon">📄</span><span id="modalName">Nome da spec</span></div>
+      <button class="modal-close" onclick="fecharModal()">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="anim-card">
+        <div class="anim-header">
+          <div class="anim-name" id="modalSpecName">Nome da spec</div>
+          <div class="anim-stage" id="modalStage">Etapa atual</div>
+        </div>
+        <div class="progress-row">
+          <div class="progress-bar"><div class="progress-fill" id="modalProgress"></div></div>
+          <div class="progress-pct" id="modalPct">42%</div>
+        </div>
+        <div style="font-size:12px; color:var(--text-muted);">
+          Última linha do log do harness (simulada): <b id="modalLogLabel">Aguardando…</b>
+        </div>
+        <div class="log-card" id="modalLog">
+          <div class="log-line"><span class="log-ts">14:02:11</span>Iniciando estágio de execução...</div>
+          <div class="log-line"><span class="log-ts">14:02:18</span>Lendo arquivo de entrada specs/dados.csv</div>
+          <div class="log-line new" id="modalLastLine"><span class="log-ts">14:02:33</span>Processando linha 1.247 — validação de campo CNPJ...</div>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn-secondary" onclick="fecharModal()">Voltar ao fluxo ativo</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ---- Dados mock das specs em execução ---- */
+const specs = [
+  { id: 's1', name: 'Pagamento Pix v2', stage: 'Validação de callback', status: 'running', pct: 42, log: '14:02:33 Processando linha 1.247 — validação de campo CNPJ...' },
+  { id: 's2', name: 'Relatório mensal PDF', stage: 'Geração de layout', status: 'running', pct: 78, log: '14:05:10 Aplicando cores corporativas ao cabeçalho...' },
+  { id: 's3', name: 'ETL de vendas', stage: 'Limpeza de dados', status: 'paused', pct: 100, log: '14:10:02 Divergência de CNPJ encontrada em 3 registros — aguardando decisão' },
+];
+
+const grid = document.getElementById('grid');
+const empty = document.getElementById('empty');
+
+function renderGrid() {
+  grid.innerHTML = '';
+  if (specs.length === 0) {
+    empty.style.display = 'flex';
+    return;
+  }
+  empty.style.display = 'none';
+  specs.forEach(s => {
+    const card = document.createElement('div');
+    card.className = 'spec-card';
+    card.onclick = () => abrirModal(s);
+    const statusCls = s.status === 'running' ? 'status-running' : s.status === 'paused' ? 'status-paused' : 'status-idle';
+    card.innerHTML = `
+      <div class="spec-head">
+        <div class="spec-name">${s.name}</div>
+        <div class="spec-status ${statusCls}">${s.status === 'running' ? 'Executando' : s.status === 'paused' ? 'Pausado' : 'Ocioso'}</div>
+      </div>
+      <div class="spec-meta"><b>Etapa:</b> ${s.stage}</div>
+      <div class="spec-etapa">Progresso: ${s.pct}%</div>
+      <div class="spec-log">${s.log ? '<b>Último log:</b> ' + s.log : '<span class="empty">Sem log recente</span>'}</div>
+      <div class="spec-footer">Clique para abrir detalhes</div>
+    `;
+    grid.appendChild(card);
+  });
+}
+renderGrid();
+
+/* ---- Modal ---- */
+const overlay = document.getElementById('overlay');
+const modalName = document.getElementById('modalName');
+const modalSpecName = document.getElementById('modalSpecName');
+const modalStage = document.getElementById('modalStage');
+const modalProgress = document.getElementById('modalProgress');
+const modalPct = document.getElementById('modalPct');
+const modalLastLine = document.getElementById('modalLastLine');
+let logInterval = null;
+
+function abrirModal(s) {
+  document.getElementById('modalIcon').textContent = '📄';
+  modalName.textContent = s.name;
+  modalSpecName.textContent = s.name;
+  modalStage.textContent = s.stage;
+  modalProgress.style.width = s.pct + '%';
+  modalPct.textContent = s.pct + '%';
+  modalLastLine.innerHTML = `<span class="log-ts">${new Date().toLocaleTimeString('pt-BR')}</span>${s.log}`;
+  overlay.classList.add('open');
+
+  // Animação simulada: barra e última linha do log mudam sozinhas para mostrar que o harness está trabalhando
+  if (logInterval) clearInterval(logInterval);
+  let pct = s.pct;
+  logInterval = setInterval(() => {
+    pct += Math.floor(Math.random() * 6) + 1;
+    if (pct > 99) pct = 99;
+    modalProgress.style.width = pct + '%';
+    modalPct.textContent = pct + '%';
+    const ts = new Date().toLocaleTimeString('pt-BR');
+    const frases = [
+      'Lendo próximo registro do arquivo de entrada...',
+      'Validando campo obrigatório...',
+      'Gravando saída parcial em specs/output/',
+      'Consultando API externa de validação...',
+      'Aguardando resposta do serviço remoto...',
+    ];
+    modalLastLine.innerHTML = `<span class="log-ts">${ts}</span>${frases[Math.floor(Math.random() * frases.length)]}`;
+    modalLastLine.classList.remove('new');
+    void modalLastLine.offsetWidth;
+    modalLastLine.classList.add('new');
+  }, 2200);
+}
+
+function fecharModal() {
+  overlay.classList.remove('open');
+  if (logInterval) clearInterval(logInterval);
+}
+overlay.addEventListener('click', (e) => { if (e.target === overlay) fecharModal(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') fecharModal(); });
+
+/* ---- Sidebar: aprovações ---- */
+function toggleReq(id) { document.getElementById(id).classList.toggle('expanded'); }
+function aprovar(id) {
+  const card = document.getElementById(id);
+  const t = card.querySelector('textarea.complementar').value.trim();
+  alert('Aprovado para ' + id + (t ? '\nComplemento: ' + t : ''));
+  card.style.opacity='0.5'; setTimeout(()=>card.remove(),600); atualizarContagem(-1);
+}
+function rejeitar(id) {
+  const card = document.getElementById(id);
+  const t = card.querySelector('textarea.complementar').value.trim();
+  if (!t) { return alert('Digite um input complementar para o harness antes de rejeitar.'); }
+  alert('Rejeitado para ' + id + '\nComplemento: ' + t + '\nO harness refaz o trabalho e solicita aprovação novamente.');
+  atualizarContagem(0);
+}
+function atualizarContagem(delta) {
+  const el = document.getElementById('count');
+  let n = Math.max(0, parseInt(el.textContent) + delta);
+  el.textContent = n + (n===1 ? ' pendente' : ' pendentes');
+  if (n===0) { document.querySelector('.sidebar-body').innerHTML = '<div style="padding:24px;color:var(--text-muted);text-align:center;">Sem aprovações pendentes no momento.</div>'; }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,323 @@
+<title>Prompt Bar — PandaBot</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="Visual mock da caixa de entrada de texto (Prompt Bar / Chat Input) do aplicativo desktop PandaBot, do AgentFactory. Mostra o campo de texto multilinha com o placeholder “Como posso ajudar você hoje?” e a barra inferior com botão de anexo, seletor de modo Chat/Cowork, seletor de modelo e esforço (Sonnet 5.5 / Médio), ícone de microfone e ícone de ondas sonoras, em temas claro e escuro.">
+
+<style>
+/* Layout: single centered card showing the Prompt Bar component; stacks on narrow screens. */
+:root {
+  --bg: #f4f5f7;
+  --surface: #ffffff;
+  --border: #d8dadd;
+  --border-focus: #8fa3b8;
+  --text: #171c23;
+  --text-muted: #6b7280;
+  --text-inverse: #171c23;
+  --accent: #000000;
+  --chip-bg: #eef0f3;
+  --chip-active: #ffffff;
+  --shadow: 0 8px 24px rgba(15, 23, 31, 0.08), 0 1px 2px rgba(15, 23, 31, 0.04);
+  --font-body: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  --radius: 14px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1117;
+    --surface: #161a20;
+    --border: #2c323a;
+    --border-focus: #5b7a94;
+    --text: #e8edf2;
+    --text-muted: #9aa3ad;
+    --text-inverse: #0b1016;
+    --accent: #ffffff;
+    --chip-bg: #232a32;
+    --chip-active: #1c222a;
+    --shadow: 0 8px 24px rgba(0, 0, 0, 0.35), 0 1px 2px rgba(0, 0, 0, 0.2);
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #0e1117;
+  --surface: #161a20;
+  --border: #2c323a;
+  --border-focus: #5b7a94;
+  --text: #e8edf2;
+  --text-muted: #9aa3ad;
+  --text-inverse: #0b1016;
+  --accent: #ffffff;
+  --chip-bg: #232a32;
+  --chip-active: #1c222a;
+  --shadow: 0 8px 24px rgba(0, 0, 0, 0.35), 0 1px 2px rgba(0, 0, 0, 0.2);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  font-family: var(--font-body);
+  color: var(--text);
+  background: var(--bg);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 24px;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.label {
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+
+.heading {
+  font-size: 20px;
+  font-weight: 700;
+  text-wrap: balance;
+  margin: 0 0 6px 0;
+}
+
+/* Prompt Bar container */
+.prompt-bar {
+  width: 100%;
+  max-width: 560px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Text area */
+.input-area {
+  padding: 14px 16px 10px 16px;
+  outline: none;
+  resize: none;
+  border: none;
+  background: transparent;
+  font: inherit;
+  color: var(--text);
+  width: 100%;
+  min-height: 88px;
+  line-height: 1.5;
+  font-size: 15px;
+}
+.input-area::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+.input-area:focus {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
+}
+
+/* Controls bar */
+.controls-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 16px 12px 16px;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.left-group, .right-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* Attach button */
+.btn-attach {
+  width: 30px;
+  height: 30px;
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+}
+.btn-attach:hover { background: rgba(0,0,0,0.04); }
+
+/* Segmented control */
+.segmented {
+  display: inline-flex;
+  border-radius: 10px;
+  background: var(--chip-bg);
+  border: 1px solid var(--border);
+  padding: 2px;
+}
+.segment {
+  font-size: 13px;
+  font-weight: 600;
+  padding: 4px 12px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+.segment.active {
+  background: var(--chip-active);
+  color: var(--text-inverse);
+  box-shadow: 0 1px 2px rgba(0,0,0,0.06);
+}
+.segment:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 1px; }
+
+/* Model/effort selector */
+.model-selector {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+.model-effort {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+/* Icon buttons */
+.icon-btn {
+  width: 30px;
+  height: 30px;
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  padding: 0;
+}
+.icon-btn:hover { background: rgba(0,0,0,0.04); }
+.icon-btn svg { width: 18px; height: 18px; fill: none; stroke: var(--accent); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.icon-btn.wave svg { stroke-width: 1.6; }
+
+.note {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  text-align: center;
+  max-width: 420px;
+}
+
+/* Theme toggle (utility for the mock) */
+.theme-toggle {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top, 0px));
+  right: max(16px, env(safe-area-inset-right, 0px));
+  z-index: 20;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  padding: 4px 10px;
+  font-size: 12px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.theme-toggle:hover { background: var(--chip-bg); }
+
+@media (max-width: 480px) {
+  .controls-bar { justify-content: center; }
+  .left-group, .right-group { gap: 8px; }
+  .segment { padding: 4px 10px; font-size: 12.5px; }
+  .prompt-bar { max-width: 100%; }
+  body { padding-block: 12px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
+</style>
+
+<button class="theme-toggle" id="themeToggle">Tema: claro</button>
+
+<div class="page">
+  <div class="label">Componente · Caixa de entrada de texto</div>
+  <h1 class="heading">Prompt Bar / Chat Input</h1>
+
+  <div class="prompt-bar">
+    <textarea class="input-area" id="promptInput" placeholder="Como posso ajudar você hoje?" rows="3" spellcheck="false" aria-label="Digite sua mensagem"></textarea>
+
+    <div class="controls-bar">
+      <div class="left-group">
+        <button class="btn-attach" aria-label="Anexar arquivo" title="Anexar">+</button>
+
+        <div class="segmented" role="radiogroup" aria-label="Modo de conversa">
+          <button class="segment active" id="segChat" role="radio" aria-checked="true">Chat</button>
+          <button class="segment" id="segCowork" role="radio" aria-checked="false">Cowork</button>
+        </div>
+      </div>
+
+      <div class="right-group">
+        <div class="model-selector">
+          <span>Sonnet 5.5</span>
+          <span class="model-effort">Médio</span>
+        </div>
+
+        <button class="icon-btn" aria-label="Entrada de voz" title="Voz">
+          <svg viewBox="0 0 24 24"><path d="M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5l0 6c0 1.66 1.34 3 3 3z"/><path d="M12 19a7 7 0 1 0 0-14 7 7 0 0 0 0 14z"/></svg>
+        </button>
+
+        <button class="icon-btn wave" aria-label="Modo de áudio / conversa" title="Áudio">
+          <svg viewBox="0 0 24 24">
+            <path d="M4 12v4a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-4zM10 8v8a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1V8zM16 6v12a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1V6z"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <p class="note">Mock visual do componente de entrada descrito na spec do PandaBot (AgentFactory Operator). A área de texto aceita várias linhas; o segmented control alterna entre Chat e Cowork; à direita ficam o seletor de modelo e esforço, o botão de voz e o modo de áudio/conversa.</p>
+</div>
+
+<script>
+(function () {
+  var stored = null;
+  try { stored = localStorage.getItem('pb-theme'); } catch (e) {}
+  var dark = stored === 'dark' || (!stored && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+  document.getElementById('themeToggle').textContent = dark ? 'Tema: escuro' : 'Tema: claro';
+
+  document.getElementById('themeToggle').addEventListener('click', function () {
+    dark = !dark;
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    this.textContent = dark ? 'Tema: escuro' : 'Tema: claro';
+    try { localStorage.setItem('pb-theme', dark ? 'dark' : 'light'); } catch (e) {}
+  });
+
+  var chat = document.getElementById('segChat');
+  var cowork = document.getElementById('segCowork');
+  function setActive(el) {
+    chat.classList.remove('active'); chat.setAttribute('aria-checked', 'false');
+    cowork.classList.remove('active'); cowork.setAttribute('aria-checked', 'false');
+    el.classList.add('active'); el.setAttribute('aria-checked', 'true');
+  }
+  chat.addEventListener('click', function () { setActive(chat); });
+  cowork.addEventListener('click', function () { setActive(cowork); });
+})();
+</script>

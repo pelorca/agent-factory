@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PandaBot — Loop com PRD e Esteira/DevSecOps</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    background: #f4f5f7;
+    color: #171c23;
+    padding: 24px;
+    line-height: 1.5;
+  }
+  .wrap { max-width: 1200px; margin: 0 auto; }
+  h1 { font-size: 22px; margin-bottom: 6px; text-wrap: balance; }
+  .sub { font-size: 13px; color: #6b7280; margin-bottom: 24px; }
+
+  /* ===== Diagram canvas ===== */
+  .diagram {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 26px;
+    padding-bottom: 40px;
+  }
+
+  /* High level boxes (left and right) */
+  .high {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    max-width: 700px;
+  }
+  .high-box {
+    flex: 1;
+    border-radius: 14px;
+    padding: 18px 16px;
+    border: 2px solid #334155;
+    background: #ffffff;
+    color: #171c23;
+    text-align: center;
+    font-weight: 700;
+    font-size: 15px;
+    box-shadow: 0 4px 12px rgba(15, 23, 31, 0.06);
+    position: relative;
+  }
+  .high-box.small { flex: 0 0 auto; width: 150px; }
+  .high-arrow {
+    flex: 0 0 auto;
+    width: 44px;
+    height: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    color: #475569;
+    font-weight: 800;
+  }
+
+  /* PandaBot central area */
+  .pandabot {
+    width: 100%;
+    max-width: 900px;
+    border-radius: 18px;
+    border: 2px dashed #0f172a;
+    background: #ffffff;
+    padding: 22px 20px;
+    position: relative;
+    box-shadow: 0 8px 24px rgba(15, 23, 31, 0.08);
+  }
+  .pandabot::before {
+    content: "PandaBot — fluxo detalhado";
+    position: absolute;
+    top: -14px;
+    left: 20px;
+    background: #0f172a;
+    color: #ffffff;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 3px 10px;
+    border-radius: 8px;
+    letter-spacing: 0.06em;
+  }
+
+  /* Rows inside PandaBot */
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+  }
+  .row:last-child { margin-bottom: 0; }
+
+  .box {
+    flex: 1;
+    min-width: 130px;
+    border-radius: 10px;
+    padding: 12px 14px;
+    border: 1px solid #d8dadd;
+    background: #ffffff;
+    color: #171c23;
+    font-size: 13px;
+    font-weight: 600;
+    text-align: center;
+    box-shadow: 0 2px 6px rgba(15, 23, 31, 0.04);
+  }
+  .box.wide { flex: 0 0 auto; width: 210px; }
+  .box.decision { background: #fef3c7; border-color: #b45309; color: #78350f; }
+  .box.notify { background: #e0e7ff; border-color: #4f46e5; color: #3730a3; }
+
+  .arrow {
+    flex: 0 0 auto;
+    width: 34px;
+    height: 34px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    color: #64748b;
+    font-weight: 800;
+    line-height: 1;
+  }
+  .arrow.down {
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+  }
+
+  /* Final arrow to Esteira */
+  .to-esc {
+    width: 100%;
+    max-width: 700px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    margin-top: 8px;
+  }
+  .to-esc .arrow { width: 44px; font-size: 16px; }
+
+  .note {
+    margin-top: 20px;
+    font-size: 13px;
+    color: #6b7280;
+    border-left: 3px solid #d8dadd;
+    padding-left: 12px;
+    background: #f4f5f7;
+    border-radius: 0 8px 8px 0;
+    padding: 12px 16px;
+    max-width: 900px;
+  }
+  .note b { color: #171c23; }
+
+  @media (max-width: 720px) {
+    body { padding: 12px; }
+    .high-box { font-size: 13px; padding: 14px 10px; }
+    .box { min-width: 110px; padding: 10px 12px; font-size: 12px; }
+    .box.wide { width: 170px; }
+    .arrow { width: 28px; font-size: 14px; }
+    .pandabot { padding: 16px 12px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>PandaBot no loop — solicitação &rarr; PandaBot &rarr; esteira</h1>
+  <p class="sub">O PandaBot ocupa o meio do loop: recebe a solicitação já pronta, executa as etapas, faz a revisão e entrega o resultado para a esteira. O início (definição do que fazer) e o fim (feedback de uso) seguem em fluxos próprios, separados.</p>
+
+  <div class="diagram">
+    <!-- Alto nível: RedPanda / PRD -->
+    <div class="high">
+      <div class="high-box">RedPanda / Guaxinin b.ia</div>
+      <div class="high-arrow">&rarr;</div>
+      <div class="high-box small">Solicitação pronta</div>
+    </div>
+
+    <!-- Arrow into PandaBot -->
+    <div style="width:100%; max-width:700px; display:flex; justify-content:center;">
+      <div class="arrow" style="width:44px; font-size:16px;">&darr;</div>
+    </div>
+
+    <!-- PandaBot detalhado -->
+    <div class="pandabot">
+
+      <div class="row">
+        <div class="box wide">Recebe a solicitação</div>
+        <div class="arrow">&rarr;</div>
+        <div class="box wide">Fila de espera</div>
+      </div>
+
+      <div class="row">
+        <div class="arrow down">&darr;</div>
+        <div class="box wide">Libera para começar</div>
+      </div>
+
+      <div class="row">
+        <div class="arrow">&rarr;</div>
+        <div class="box wide">Inicia a primeira etapa</div>
+        <div class="arrow">&rarr;</div>
+        <div class="box wide">Acompanha o andamento</div>
+      </div>
+
+      <div class="row">
+        <div class="arrow">&rarr;</div>
+        <div class="box wide">Executa o trabalho</div>
+        <div class="arrow">&rarr;</div>
+        <div class="box decision">Terminou?</div>
+      </div>
+
+      <div class="row">
+        <div class="arrow" style="justify-content:flex-end;">&rarr;</div>
+        <div class="box decision" style="text-align:left; margin-right:auto;">Não / erro →</div>
+        <div class="box wide">Volta para a fila</div>
+      </div>
+
+      <div class="row">
+        <div class="box wide">Próxima etapa ou pausa</div>
+        <div class="arrow down">&darr;</div>
+        <div class="box wide">Revisão: aprovar / pedir mudanças / rejeitar</div>
+      </div>
+
+      <div class="row">
+        <div class="arrow">&rarr;</div>
+        <div class="box wide">Gera o pull request</div>
+        <div class="arrow">&rarr;</div>
+        <div class="box wide">Acompanha o pull request</div>
+      </div>
+
+      <div class="row">
+        <div class="arrow down">&darr;</div>
+        <div class="box wide">Arquiva o resultado</div>
+        <div class="arrow" style="justify-content:flex-start;">&rarr;</div>
+        <div class="box notify wide">Notificações</div>
+      </div>
+
+    </div>
+
+    <!-- Arrow out to Esteira/DevSecOps -->
+    <div class="to-esc">
+      <div class="arrow">&rarr;</div>
+      <div class="high-box">Esteira / DevOps</div>
+    </div>
+  </div>
+
+  <div class="note">
+    <b>Como ler:</b> a esquerda (RedPanda / Guaxinin b.ia &rarr; solicitação pronta) e a direita (Esteira / DevOps) s&atilde;o caixas de alto n&iacute;vel, fora do escopo do PandaBot. O que fica dentro do PandaBot &eacute; o fluxo do meio: recebe a solicitação, passa pela fila de espera, é liberado, inicia e acompanha as etapas, executa o trabalho, passa pela revisão, gera o pull request e arquiva o resultado. Notifica&ccedil;&otilde;es saem de v&aacute;rios pontos do caminho.
+  </div>
+</div>
+</body>
+</html>
