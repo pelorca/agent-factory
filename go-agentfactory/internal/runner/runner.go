@@ -57,7 +57,7 @@ func (r *Runner) executePipeline(currentStage string) error {
 
 		fmt.Printf("[runner] Executando stage: %s (%s / %s)\n", s.Name, s.Harness, s.Model)
 
-		err := invokeHarness(s.Name, s.Harness, s.Model, s.Input, s.Output, s.Skill, s.TriggerFile, s.PauseBeforeNext)
+		err := invokeHarness(s.Name, s.Harness, s.Model, s.Input.First(), s.Output.First(), s.Skill, s.TriggerFile, s.PauseBeforeNext)
 		if err != nil {
 			fmt.Printf("[runner] ERRO no stage %s: %v\n", s.Name, err)
 			return err

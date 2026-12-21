@@ -1,163 +1,249 @@
+// Package spec carrega e valida specs YAML do AgentFactory.
+//
+// A spec declara O QUÊ será entregue; o COMO (stages, gates, harness,
+// modelo) pode vir de um perfil referenciado em `profile:` (ver
+// profiles/backend-java.yaml). Specs antigas, com stages inline,
+// continuam válidas.
 package spec
 
 import (
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
 
-// Spec representa a definição de pipeline carregada de um YAML
+// Spec é a definição de uma entrega, gerada pela skill PRD -> spec
+// ou escrita à mão a partir de specs/template.yaml.
 type Spec struct {
-	SpecID        string
-	Title         string
-	EntryPoint    string
-	DefaultModel  string
-	Stages        []Stage
-	Skills        Skills
+	SpecID        string      `yaml:"spec_id"`
+	Title         string      `yaml:"title"`
+	Profile       string      `yaml:"profile"`
+	EntryPoint    string      `yaml:"entry_point"`
+	DefaultModel  string      `yaml:"default_model"`
+	GeneratedBy   GeneratedBy `yaml:"generated_by"`
+	Source        Source      `yaml:"source"`
+	Target        Target      `yaml:"target"`
+	Scope         Scope       `yaml:"scope"`
+	Criteria      []Criterion `yaml:"acceptance_criteria"`
+	DependsOn     []string    `yaml:"depends_on"`
+	Risk          string      `yaml:"risk"`
+	OpenQuestions []string    `yaml:"open_questions"`
+	Skills        Skills      `yaml:"skills"`
+	Stages        []Stage     `yaml:"stages"`
+	Overrides     Overrides   `yaml:"overrides"`
 }
 
-// Skills são os injection points de skills customizadas
+type GeneratedBy struct {
+	Skill        string `yaml:"skill"`
+	SkillVersion string `yaml:"skill_version"`
+	GeneratedAt  string `yaml:"generated_at"`
+}
+
+type Source struct {
+	PRD     string `yaml:"prd"`
+	PRDHash string `yaml:"prd_hash"`
+}
+
+type Target struct {
+	Repo       string   `yaml:"repo"`
+	BaseBranch string   `yaml:"base_branch"`
+	Modules    []string `yaml:"modules"`
+}
+
+type Scope struct {
+	In  []string `yaml:"in"`
+	Out []string `yaml:"out"`
+}
+
+type Criterion struct {
+	ID     string `yaml:"id"`
+	Text   string `yaml:"text"`
+	PRDRef string `yaml:"prd_ref"`
+}
+
+type Overrides struct {
+	HumanGateBeforePR *bool `yaml:"human_gate_before_pr"`
+}
+
+// Skills são os injection points de skills customizadas do time.
 type Skills struct {
-	SpecCreation      string
-	CodeReview        string
-	PrCreation        string
-	SpecValidation    string
+	SpecCreation   string `yaml:"spec_creation"`
+	CodeReview     string `yaml:"code_review"`
+	PrCreation     string `yaml:"pr_creation"`
+	SpecValidation string `yaml:"spec_validation"`
 }
 
-// Stage representa um estágio do pipeline
+// StringList aceita um escalar ou uma lista no YAML (input/output
+// aparecem das duas formas nas specs existentes).
+type StringList []string
+
+func (s *StringList) UnmarshalYAML(value *yaml.Node) error {
+	if value.Kind == yaml.ScalarNode {
+		if value.Tag == "!!null" {
+			*s = nil
+			return nil
+		}
+		*s = []string{value.Value}
+		return nil
+	}
+	var list []string
+	if err := value.Decode(&list); err != nil {
+		return err
+	}
+	*s = list
+	return nil
+}
+
+// First retorna o primeiro item ou "".
+func (s StringList) First() string {
+	if len(s) == 0 {
+		return ""
+	}
+	return s[0]
+}
+
+// Stage é um estágio do pipeline.
 type Stage struct {
-	Name               string
-	Harness            string
-	Model              string
-	MaxRetries         int
-	Skill              string
-	Input              string
-	Output             string
-	TriggerFile        string
-	Next               string
-	PauseBeforeNext    bool
+	Name            string     `yaml:"name"`
+	Harness         string     `yaml:"harness"`
+	Model           string     `yaml:"model"`
+	MaxRetries      int        `yaml:"max_retries"`
+	TimeoutMinutes  int        `yaml:"timeout_minutes"`
+	Skill           string     `yaml:"skill"`
+	Input           StringList `yaml:"input"`
+	Output          StringList `yaml:"output"`
+	TriggerFile     string     `yaml:"trigger_file"`
+	Next            string     `yaml:"next"`
+	PauseBeforeNext bool       `yaml:"pause_before_next"`
+	HumanGate       bool       `yaml:"human_gate"`
 }
 
-// Parse lê um arquivo YAML de spec e retorna uma estrutura Spec
+var knownHarnesses = map[string]bool{"kiro": true, "copilot": true, "claude": true}
+var specIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+
+// Parse lê e valida um arquivo YAML de spec.
 func Parse(path string) (*Spec, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("não foi ler spec: %w", err)
+		return nil, fmt.Errorf("não foi possível ler spec %s: %w", path, err)
 	}
-	content := string(data)
-
-	s := &Spec{
-		SpecID:       getValue(content, "spec_id"),
-		Title:        getValue(content, "title"),
-		EntryPoint:   getValue(content, "entry_point"),
-		DefaultModel: getValue(content, "default_model"),
-		Stages:       parseStages(content),
-		Skills: Skills{
-			SpecCreation:    getSkillValue(content, "spec_creation"),
-			CodeReview:      getSkillValue(content, "code_review"),
-			PrCreation:      getSkillValue(content, "pr_creation"),
-			SpecValidation:  getSkillValue(content, "spec_validation"),
-		},
-	}
-
-	if s.SpecID == "" || s.Title == "" || s.EntryPoint == "" || s.DefaultModel == "" {
-		return nil, fmt.Errorf("spec incompleta: campos obrigatórios faltando")
-	}
-
-	return s, nil
+	return ParseBytes(data)
 }
 
-func getValue(content, key string) string {
-	for _, line := range strings.Split(content, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, key+":") {
-			val := strings.TrimSpace(strings.TrimPrefix(trimmed, key+":"))
-			return strings.Trim(val, `"`)
+// ParseBytes faz o parsing estrito (campo desconhecido é erro) e valida.
+func ParseBytes(data []byte) (*Spec, error) {
+	var s Spec
+	dec := yaml.NewDecoder(strings.NewReader(string(data)))
+	dec.KnownFields(true)
+	if err := dec.Decode(&s); err != nil {
+		return nil, fmt.Errorf("YAML inválido: %w", err)
+	}
+	if err := s.Validate(); err != nil {
+		return nil, err
+	}
+	return &s, nil
+}
+
+// Validate confere o schema e as referências internas da spec.
+func (s *Spec) Validate() error {
+	var problems []string
+	add := func(format string, args ...any) {
+		problems = append(problems, fmt.Sprintf(format, args...))
+	}
+	if s.SpecID == "" {
+		add("spec_id: obrigatório")
+	} else if !specIDPattern.MatchString(s.SpecID) {
+		add("spec_id: %q deve ser kebab-case", s.SpecID)
+	}
+	if strings.TrimSpace(s.Title) == "" {
+		add("title: obrigatório")
+	}
+	if s.Profile == "" && len(s.Stages) == 0 {
+		add("profile/stages: informe um profile ou stages inline")
+	}
+	if s.EntryPoint != "" && !knownHarnesses[s.EntryPoint] {
+		add("entry_point: %q desconhecido (use kiro, copilot ou claude)", s.EntryPoint)
+	}
+	switch s.Risk {
+	case "", "low", "medium", "high":
+	default:
+		add("risk: %q inválido (use low, medium ou high)", s.Risk)
+	}
+	for _, dep := range s.DependsOn {
+		if dep == s.SpecID {
+			add("depends_on: spec não pode depender de si mesma")
+		}
+	}
+	seenCriteria := map[string]bool{}
+	for i, c := range s.Criteria {
+		if c.ID == "" {
+			add("acceptance_criteria[%d].id: obrigatório", i)
+		} else if seenCriteria[c.ID] {
+			add("acceptance_criteria: id %q duplicado", c.ID)
+		}
+		seenCriteria[c.ID] = true
+		if strings.TrimSpace(c.Text) == "" {
+			add("acceptance_criteria[%d].text: obrigatório", i)
+		}
+	}
+	stageNames := map[string]bool{}
+	for i, st := range s.Stages {
+		if st.Name == "" {
+			add("stages[%d].name: obrigatório", i)
+			continue
+		}
+		if stageNames[st.Name] {
+			add("stages: nome %q duplicado", st.Name)
+		}
+		stageNames[st.Name] = true
+		if st.Harness != "" && !knownHarnesses[st.Harness] {
+			add("stages[%d] (%s).harness: %q desconhecido", i, st.Name, st.Harness)
+		}
+		if st.MaxRetries < 0 {
+			add("stages[%d] (%s).max_retries: não pode ser negativo", i, st.Name)
+		}
+		if st.TimeoutMinutes < 0 {
+			add("stages[%d] (%s).timeout_minutes: não pode ser negativo", i, st.Name)
+		}
+	}
+	for _, st := range s.Stages {
+		if st.Next != "" && st.Next != "null" && !stageNames[st.Next] {
+			add("stage %s.next: %q não existe nos stages", st.Name, st.Next)
+		}
+	}
+	if cycle := findStageCycle(s.Stages); cycle != "" {
+		add("stages: ciclo detectado envolvendo %q", cycle)
+	}
+	if len(problems) > 0 {
+		return fmt.Errorf("spec inválida:\n  - %s", strings.Join(problems, "\n  - "))
+	}
+	return nil
+}
+
+func findStageCycle(stages []Stage) string {
+	next := map[string]string{}
+	for _, st := range stages {
+		if st.Next != "" && st.Next != "null" {
+			next[st.Name] = st.Next
+		}
+	}
+	for start := range next {
+		seen := map[string]bool{}
+		cur := start
+		for {
+			n, ok := next[cur]
+			if !ok {
+				break
+			}
+			if seen[n] {
+				return n
+			}
+			seen[cur] = true
+			cur = n
 		}
 	}
 	return ""
-}
-
-func getSkillValue(content, key string) string {
-	for _, line := range strings.Split(content, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, key+":") {
-			val := strings.TrimSpace(strings.TrimPrefix(trimmed, key+":"))
-			return strings.Trim(val, `"`)
-		}
-	}
-	return ""
-}
-
-func parseStages(content string) []Stage {
-	lines := strings.Split(content, "\n")
-	var stages []Stage
-	inStages := false
-	current := Stage{}
-	inStage := false
-
-	for _, line := range lines {
-		trimmed := strings.TrimSpace(line)
-
-		if strings.HasPrefix(trimmed, "stages:") {
-			inStages = true
-			continue
-		}
-		if !inStages {
-			continue
-		}
-
-		if strings.HasPrefix(trimmed, "- name:") {
-			if current.Name != "" {
-				stages = append(stages, current)
-			}
-			current = Stage{}
-			current.Name = strings.TrimSpace(strings.TrimPrefix(trimmed, "- name:"))
-			inStage = true
-			continue
-		}
-
-		if inStage {
-			if strings.HasPrefix(trimmed, "- name:") {
-				continue
-			}
-			for _, field := range []string{"harness", "model", "skill", "input", "output", "trigger_file", "next", "max_retries", "pause_before_next"} {
-				if strings.HasPrefix(trimmed, field+":") {
-					val := strings.TrimSpace(strings.TrimPrefix(trimmed, field+":"))
-					switch field {
-					case "harness": current.Harness = strings.Trim(val, `"`)
-					case "model": current.Model = strings.Trim(val, `"`)
-					case "skill": current.Skill = strings.Trim(val, `"`)
-					case "input": current.Input = strings.Trim(val, `"`)
-					case "output": current.Output = strings.Trim(val, `"`)
-					case "trigger_file": current.TriggerFile = strings.Trim(val, `"`)
-					case "next": current.Next = strings.Trim(val, `"`)
-					case "max_retries": current.MaxRetries = parseInt(val)
-					case "pause_before_next": current.PauseBeforeNext = strings.Trim(val, `"`) == "true"
-					}
-				}
-			}
-			if !isIndented(line) && len(trimmed) > 0 && trimmed[0] != '#' {
-				if current.Name != "" {
-					stages = append(stages, current)
-				}
-				current = Stage{}
-				inStage = false
-			}
-		}
-	}
-	if current.Name != "" {
-		stages = append(stages, current)
-	}
-	return stages
-}
-
-func isIndented(line string) bool {
-	return len(line) > 0 && (line[0] == ' ' || line[0] == '\t')
-}
-
-func parseInt(s string) int {
-	n := 0
-	_, _ = fmt.Sscanf(s, "%d", &n)
-	return n
 }
