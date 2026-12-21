@@ -13,6 +13,7 @@ import (
 
 	"agentfactory/internal/spec"
 	"agentfactory/internal/state"
+	"agentfactory/internal/workspace"
 )
 
 // Options controla a execução do pipeline.
@@ -24,6 +25,10 @@ type Options struct {
 	LogDir string
 	// StageTimeout sobrescreve o timeout do stage (testes/ajuste fino).
 	StageTimeout time.Duration
+	// WorkDir é o diretório de execução dos harnesses (worktree da spec).
+	WorkDir string
+	// NoIsolation executa no diretório corrente (somente testes/dry-run).
+	NoIsolation bool
 	// LookPath e RunCommand são injetáveis para testes.
 	LookPath   func(string) (string, error)
 	RunCommand func(ctx context.Context, name string, args []string, stdin string) (string, error)
@@ -62,6 +67,14 @@ func (r *Runner) Run() error {
 	}
 	if prev, recovered := state.Recover(r.Spec.SpecID); recovered {
 		fmt.Printf("[runner] Estado anterior recuperado (stage %s); retomando do início do pipeline\n", prev.CurrentStage)
+	}
+	if !r.Options.NoIsolation && !r.Options.DryRun {
+		ws, err := workspace.Prepare(r.Spec.Target.Repo, r.Spec.Target.BaseBranch, r.Spec.SpecID, "")
+		if err != nil {
+			return err
+		}
+		r.Options.WorkDir = ws.Dir
+		fmt.Printf("[runner] Worktree isolado: %s (branch %s)\n", ws.Dir, ws.Branch)
 	}
 	state.Write(r.Spec.SpecID, state.New(r.Spec.SpecID, r.Spec.Stages[0].Name))
 	err := r.executePipeline(r.Spec.Stages[0].Name)
@@ -197,6 +210,9 @@ func (r *Runner) runCommand(ctx context.Context, name string, args []string, std
 		return r.Options.RunCommand(ctx, name, args, stdin)
 	}
 	cmd := exec.CommandContext(ctx, name, args...)
+	if r.Options.WorkDir != "" {
+		cmd.Dir = r.Options.WorkDir
+	}
 	cmd.Stdin = strings.NewReader(stdin)
 	var buf bytes.Buffer
 	cmd.Stdout = io.MultiWriter(os.Stdout, &buf)
