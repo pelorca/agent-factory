@@ -43,6 +43,18 @@ func main() {
 		}
 		fmt.Println("Pipeline concluído com sucesso!")
 
+	case "validate":
+		if len(os.Args) < 3 {
+			fmt.Println("Uso: agentfactory validate <spec-file>")
+			os.Exit(1)
+		}
+		s, err := spec.Parse(os.Args[2])
+		if err != nil {
+			fmt.Printf("❌ %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("✅ Spec válida: %s (%s)\n", s.SpecID, s.Title)
+
 	case "multi-run":
 		runMulti()
 

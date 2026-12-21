@@ -57,10 +57,10 @@ func Write(specFile string, s State) error {
 // New cria um estado inicial para uma spec
 func New(specFile, stageName string) State {
 	return State{
-		CurrentSpec: specFile,
+		CurrentSpec:  specFile,
 		CurrentStage: stageName,
-		StartedAt:   nowISO(),
-		UpdatedAt:   nowISO(),
+		StartedAt:    nowISO(),
+		UpdatedAt:    nowISO(),
 	}
 }
 
