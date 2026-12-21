@@ -89,3 +89,31 @@ func TestTimeoutDoStage(t *testing.T) {
 		t.Fatalf("esperava erro de timeout, veio: %v", err)
 	}
 }
+
+func TestGateVermelhoBloqueia(t *testing.T) {
+	dir := t.TempDir()
+	chdir(t, dir)
+	s := testSpec(dir)
+	s.Stages = []spec.Stage{{Name: "gates", Type: "deterministic",
+		Commands: []string{"echo ok", "exit 3"}}}
+	r := New(dir, "", s)
+	r.Options.NoIsolation = true
+	r.Options.LogDir = filepath.Join(dir, "logs")
+	if err := r.Run(); err == nil || !strings.Contains(err.Error(), "gate falhou") {
+		t.Fatalf("esperava gate vermelho, veio: %v", err)
+	}
+}
+
+func TestGateVerdePassa(t *testing.T) {
+	dir := t.TempDir()
+	chdir(t, dir)
+	s := testSpec(dir)
+	s.Stages = []spec.Stage{{Name: "gates", Type: "deterministic",
+		Commands: []string{"echo ok"}}}
+	r := New(dir, "", s)
+	r.Options.NoIsolation = true
+	r.Options.LogDir = filepath.Join(dir, "logs")
+	if err := r.Run(); err != nil {
+		t.Fatal(err)
+	}
+}

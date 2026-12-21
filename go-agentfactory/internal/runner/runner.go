@@ -29,6 +29,8 @@ type Options struct {
 	WorkDir string
 	// NoIsolation executa no diretório corrente (somente testes/dry-run).
 	NoIsolation bool
+	// ProfilesDir é onde vivem os perfis (vazio: profiles).
+	ProfilesDir string
 	// LookPath e RunCommand são injetáveis para testes.
 	LookPath   func(string) (string, error)
 	RunCommand func(ctx context.Context, name string, args []string, stdin string) (string, error)
@@ -40,6 +42,7 @@ type Runner struct {
 	Root     string
 	HooksBin string
 	Options  Options
+	profile  *spec.Profile
 }
 
 func New(root, hooksBin string, s *spec.Spec) *Runner {
@@ -62,9 +65,12 @@ func (r *Runner) logDir() string {
 
 // Run executa todo o pipeline da spec.
 func (r *Runner) Run() error {
-	if len(r.Spec.Stages) == 0 {
-		return fmt.Errorf("spec %s não tem stages inline (profile ainda não é resolvido pelo runner)", r.Spec.SpecID)
+	stages, profile, err := spec.ResolveStages(r.Spec, r.Options.ProfilesDir)
+	if err != nil {
+		return err
 	}
+	r.Spec.Stages = stages
+	r.profile = profile
 	if prev, recovered := state.Recover(r.Spec.SpecID); recovered {
 		fmt.Printf("[runner] Estado anterior recuperado (stage %s); retomando do início do pipeline\n", prev.CurrentStage)
 	}
@@ -77,7 +83,7 @@ func (r *Runner) Run() error {
 		fmt.Printf("[runner] Worktree isolado: %s (branch %s)\n", ws.Dir, ws.Branch)
 	}
 	state.Write(r.Spec.SpecID, state.New(r.Spec.SpecID, r.Spec.Stages[0].Name))
-	err := r.executePipeline(r.Spec.Stages[0].Name)
+	err = r.executePipeline(r.Spec.Stages[0].Name)
 	if err == nil && !r.Options.DryRun {
 		st := state.Read(r.Spec.SpecID)
 		st.CompletedAt = st.UpdatedAt
@@ -147,6 +153,9 @@ func (r *Runner) invokeHarness(s spec.Stage) error {
 		prompt += "\n\nUse a skill: " + strings.TrimPrefix(s.Skill, "skill:")
 	}
 
+	if s.Type == "deterministic" {
+		return r.runGates(s)
+	}
 	name, args, err := harnessCommand(s.Harness, s.Model)
 	if err != nil {
 		return err
@@ -237,4 +246,39 @@ func (r *Runner) writeLog(s spec.Stage, prompt, output string, runErr error, dur
 
 func buildPrompt(stageName, input, output, model string) string {
 	return "# Agent - Stage: " + stageName + "\n\n## Contexto\n- **Input**: " + input + "\n- **Output**: " + output + "\n- **Model**: " + model + "\n\n## Instruções\nVocê está executando o stage **" + stageName + "**.\n\n### Regras\n1. Leia a spec completa para entender o contexto geral\n2. Foque apenas no stage atual\n3. Escreva arquivos apenas no diretório de output\n4. Crie um arquivo `.done` no output ao finalizar\n5. Não modifique arquivos fora do output\n"
+}
+
+// runGates executa os comandos determinísticos do stage no worktree.
+// Gate vermelho bloqueia o pipeline: é o juiz objetivo entre o agente
+// que implementa e o que revisa.
+func (r *Runner) runGates(s spec.Stage) error {
+	start := time.Now()
+	var out strings.Builder
+	for _, command := range s.Commands {
+		fmt.Printf("[gates] %s\n", command)
+		if r.Options.DryRun {
+			out.WriteString("[dry-run] " + command + "\n")
+			continue
+		}
+		name, args := shellCommand(command)
+		timeout := time.Duration(s.TimeoutMinutes) * time.Minute
+		if r.Options.StageTimeout > 0 {
+			timeout = r.Options.StageTimeout
+		}
+		ctx := context.Background()
+		cancel := func() {}
+		if timeout > 0 {
+			ctx, cancel = context.WithTimeout(ctx, timeout)
+		}
+		text, err := r.runCommand(ctx, name, args, "")
+		cancel()
+		out.WriteString("$ " + command + "\n" + text + "\n")
+		if err != nil {
+			runErr := fmt.Errorf("gate falhou: %s (%v)", command, err)
+			r.writeLog(s, strings.Join(s.Commands, "\n"), out.String(), runErr, time.Since(start))
+			return runErr
+		}
+	}
+	r.writeLog(s, strings.Join(s.Commands, "\n"), out.String(), nil, time.Since(start))
+	return nil
 }
