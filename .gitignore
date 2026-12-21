@@ -38,3 +38,7 @@ Desktop.ini
 /hooks/agentfactory-hooks.exe
 # Estado de specs (gerado durante execução)
 /specs/**/*.state.json
+# Estado e logs locais da fábrica (por dev, nunca no git)
+logs/
+specs/state/
+*.state.json
