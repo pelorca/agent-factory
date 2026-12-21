@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    defaults:
+      run:
+        working-directory: go-agentfactory
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+          cache-dependency-path: go-agentfactory/go.sum
+      - name: go vet
+        run: go vet ./...
+      - name: go test
+        run: go test ./...
+      - name: build
+        run: go build -o agentfactory${{ runner.os == 'Windows' && '.exe' || '' }} ./cmd/agentfactory
+      - name: validar specs do repo
+        shell: bash
+        run: |
+          ./agentfactory${{ runner.os == 'Windows' && '.exe' || '' }} validate ../specs/template.yaml
+          ./agentfactory${{ runner.os == 'Windows' && '.exe' || '' }} validate ../specs/pending/example-feature.yaml
