@@ -153,7 +153,7 @@ func (r *Runner) executePipeline(currentStage string) error {
 		// Veredito estruturado do review: changes_requested volta ao
 		// stage de implementação anterior com os achados como feedback.
 		if s.Verdict == "structured" && !r.Options.DryRun {
-			verdict, findings, verr := readVerdict(s)
+			verdict, findings, verr := r.readVerdict(s)
 			if verr != nil {
 				return verr
 			}
@@ -206,9 +206,14 @@ func previousAgentStage(order []string, byName map[string]spec.Stage, current st
 	return ""
 }
 
-// readVerdict lê <output>/verdict.json do stage de review.
-func readVerdict(s spec.Stage) (string, string, error) {
-	path := filepath.Join(s.Output.First(), "verdict.json")
+// readVerdict lê <output>/verdict.json do stage de review, resolvendo
+// o caminho relativo dentro do worktree da spec.
+func (r *Runner) readVerdict(s spec.Stage) (string, string, error) {
+	out := s.Output.First()
+	if !filepath.IsAbs(out) && r.Options.WorkDir != "" {
+		out = filepath.Join(r.Options.WorkDir, out)
+	}
+	path := filepath.Join(out, "verdict.json")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return "", "", fmt.Errorf("review %s sem veredito estruturado em %s", s.Name, path)
