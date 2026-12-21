@@ -1,3 +1,5 @@
+> ⚠️ Documento histórico da visão original. O desenho vigente está nos docs 09–11 e o estado real do código em `docs/11-estado-da-implementacao.md`.
+
 # Contexto Inicial - AgentFactory
 
 ## Objetivo
