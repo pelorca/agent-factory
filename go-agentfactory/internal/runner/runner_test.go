@@ -39,6 +39,7 @@ func TestCLIAusenteFalhaSemTrigger(t *testing.T) {
 	dir := t.TempDir()
 	chdir(t, dir)
 	r := New(dir, "", testSpec(dir))
+	r.Options.NoIsolation = true
 	r.Options.LogDir = filepath.Join(dir, "logs")
 	r.Options.LookPath = func(string) (string, error) { return "", errors.New("not found") }
 	if err := r.Run(); err == nil || !strings.Contains(err.Error(), "não encontrado") {
@@ -58,6 +59,7 @@ func TestDryRunNaoCriaTrigger(t *testing.T) {
 	chdir(t, dir)
 	r := New(dir, "", testSpec(dir))
 	r.Options.DryRun = true
+	r.Options.NoIsolation = true
 	r.Options.LogDir = filepath.Join(dir, "logs")
 	if err := r.Run(); err != nil {
 		t.Fatal(err)
@@ -75,6 +77,7 @@ func TestTimeoutDoStage(t *testing.T) {
 	chdir(t, dir)
 	s := testSpec(dir)
 	r := New(dir, "", s)
+	r.Options.NoIsolation = true
 	r.Options.LogDir = filepath.Join(dir, "logs")
 	r.Options.LookPath = func(string) (string, error) { return "/bin/true", nil }
 	r.Options.StageTimeout = 50 * time.Millisecond
