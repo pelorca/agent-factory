@@ -1,0 +1,46 @@
+# Perfil backend-java — o COMO da execução (stages, gates, harness, modelo)
+# A spec referencia este perfil; mudanças aqui valem para todas as specs.
+# Execução local, na máquina de cada dev, somente backend.
+
+profile: "backend-java"
+version: "1.0.0"
+
+knowledge:
+  # Base de conhecimento e skills que o time já tem.
+  # A versão usada é registrada em cada execução (loop de aprendizado).
+  base: "base-conhecimento-dev"
+  skills:
+    spec_creation: ""        # skill PRD -> spec
+    code_review: ""          # skill do goldfish review
+    pr_creation: ""
+    spec_validation: ""
+
+stages:
+  - name: "backend_impl"
+    harness: "kiro"          # kiro | copilot | claude
+    model: "kiro/sonnet-4"
+    max_retries: 3           # voltas do loop de correção (review/gates)
+    timeout_minutes: 60
+  - name: "gates"
+    type: "deterministic"    # executado pelo runner, não pelo agente
+    commands:
+      - "./mvnw -q test"
+      - "./mvnw -q verify -DskipTests=false"
+    # adicionar conforme o repo: ArchUnit, contrato de API, migração segura
+  - name: "goldfish_review"
+    harness: "claude"        # revisor sem o contexto do dev
+    model: "claude/sonnet-4"
+    skill: "code_review"
+    verdict: "structured"    # approved | changes_requested + achados
+  - name: "pr_creation"
+    harness: "claude"
+    model: "claude/haiku-3.5"
+    skill: "pr_creation"
+
+human_gates:
+  after_spec_batch: true     # dev revisa o lote de specs gerado dos PRDs
+  before_pr: false           # specs risk=high forçam true
+
+limits:
+  max_parallel_specs: 3      # local: respeitar a máquina e as cotas do dev
+  max_attempts_per_spec: 3
