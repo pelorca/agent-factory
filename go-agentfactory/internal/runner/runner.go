@@ -114,6 +114,11 @@ func (r *Runner) executePipeline(currentStage string) error {
 		if !ok {
 			return fmt.Errorf("stage %q não existe", currentStage)
 		}
+		// Pause manual por spec: espera entre stages, sem matar o processo.
+		for state.IsPaused(r.Spec.SpecID) && !r.Options.DryRun {
+			fmt.Printf("[runner] Spec %s pausada; aguardando retomada\n", r.Spec.SpecID)
+			time.Sleep(2 * time.Second)
+		}
 		if r.needsHumanGate(s) && !r.Options.DryRun {
 			if err := r.waitHumanGate(s); err != nil {
 				return err

@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PandaBot — Aprovações e execução (mock v2)</title>
+<style>
+  :root{
+    --bg:#f4f6fb; --card:#fff; --ink:#1a1a2e; --muted:#667085; --line:#e3e8f2;
+    --brand:#3949ab; --brand-soft:#e8eaf6; --ok:#1b7f4d; --ok-bg:#e6f4ec;
+    --warn:#9a6a00; --warn-bg:#fff4d6; --bad:#b3261e; --bad-bg:#fdecea;
+    --pause:#6a4fb3; --pause-bg:#efeaff; --radius:14px;
+  }
+  *{box-sizing:border-box} body{margin:0;font-family:-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+  header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:16px;padding:12px 20px;background:#fff;border-bottom:1px solid var(--line)}
+  .logo{font-weight:800;font-size:19px} .logo span{color:var(--brand)}
+  .factory{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:14px}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--ok)}
+  header .spacer{flex:1}
+  button{font:inherit;cursor:pointer;border-radius:10px;border:1px solid var(--line);background:#fff;padding:8px 14px}
+  button:hover{border-color:#c4cdea}
+  .btn-brand{background:var(--brand);color:#fff;border-color:var(--brand);font-weight:600}
+  .btn-approve{background:var(--ok);color:#fff;border-color:var(--ok);font-weight:600}
+  .btn-reject{background:#fff;color:var(--bad);border-color:#f0c4c1;font-weight:600}
+  main{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:18px;padding:18px 20px;max-width:1500px;margin:0 auto}
+  h2{font-size:15px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:4px 0 12px}
+  .drop{border:2px dashed #c4cdea;border-radius:var(--radius);padding:16px;text-align:center;color:var(--muted);background:#fbfcff;margin-bottom:18px}
+  .drop.drag{border-color:var(--brand);background:var(--brand-soft);color:var(--brand)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:12px}
+  .card.paused{opacity:.75;border-color:#d9ccff}
+  .row{display:flex;align-items:center;gap:10px} .row .spacer{flex:1}
+  .title{font-weight:700} .meta{color:var(--muted);font-size:13px;margin-top:3px}
+  .chip{font-size:12px;font-weight:700;padding:3px 9px;border-radius:999px;white-space:nowrap}
+  .chip.run{background:var(--brand-soft);color:var(--brand)} .chip.wait{background:var(--warn-bg);color:var(--warn)}
+  .chip.pause{background:var(--pause-bg);color:var(--pause)} .chip.done{background:var(--ok-bg);color:var(--ok)}
+  .chip.risk-high{background:var(--bad-bg);color:var(--bad)} .chip.risk-med{background:var(--warn-bg);color:var(--warn)}
+  .chip.risk-low{background:var(--ok-bg);color:var(--ok)}
+  .bar{height:7px;background:#edf0f7;border-radius:99px;overflow:hidden;margin:12px 0 8px}
+  .bar i{display:block;height:100%;background:var(--brand);border-radius:99px}
+  .stages{display:flex;gap:6px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+  .stages b{color:var(--ink)}
+  .evidence{background:#f8f9fd;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:13px;margin:10px 0}
+  .evidence li{margin:3px 0} .evidence ul{margin:0;padding-left:18px}
+  textarea{width:100%;min-height:56px;border:1px solid var(--line);border-radius:10px;padding:9px;font:inherit;resize:vertical}
+  .actions{display:flex;gap:8px;margin-top:10px} .actions button{flex:1}
+  .hint{font-size:12px;color:var(--bad);min-height:15px;margin-top:5px}
+  .badge{background:var(--bad);color:#fff;border-radius:99px;font-size:12px;font-weight:800;padding:1px 8px}
+  #drawer{position:fixed;top:0;right:0;height:100%;width:min(520px,94vw);background:#fff;box-shadow:-12px 0 32px rgba(20,24,60,.18);
+    transform:translateX(105%);transition:transform .25s;z-index:20;padding:20px;overflow:auto}
+  #drawer.open{transform:none}
+  #scrim{position:fixed;inset:0;background:rgba(20,24,60,.35);opacity:0;pointer-events:none;transition:opacity .25s;z-index:15}
+  #scrim.open{opacity:1;pointer-events:auto}
+  pre{background:#14172e;color:#d7dcff;border-radius:10px;padding:12px;font-size:12.5px;overflow:auto;line-height:1.55}
+  .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(80px);background:var(--ink);color:#fff;
+    padding:11px 18px;border-radius:99px;transition:transform .25s;z-index:30;font-size:14px}
+  .toast.show{transform:translateX(-50%)}
+  @media(max-width:980px){main{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">🐼 Panda<span>Bot</span></div>
+  <div class="factory"><span class="dot"></span> Fábrica rodando em segundo plano · 3 specs ativas</div>
+  <div class="spacer"></div>
+  <button onclick="toast('Fábrica pausada: nenhum stage novo inicia')">⏸ Pausar fábrica</button>
+  <button class="btn-brand" onclick="document.getElementById('drop').scrollIntoView({behavior:'smooth'})">＋ Enviar PRDs / specs</button>
+</header>
+
+<main>
+  <section>
+    <div class="drop" id="drop">
+      <b>Arraste PRDs (.md) ou specs (.yaml)</b><br>
+      A skill gera as specs e você revisa o lote antes de liberar a fila.
+      <div id="dropMsg" style="margin-top:6px"></div>
+    </div>
+
+    <h2>Fila de specs</h2>
+    <div id="queue"></div>
+  </section>
+
+  <aside>
+    <div class="row"><h2 style="margin:0">Aprovações pendentes</h2><span class="badge" id="count">3</span>
+      <div class="spacer"></div><button onclick="approveLow()">Aprovar baixo risco</button></div>
+    <div style="height:12px"></div>
+    <div id="approvals"></div>
+    <p style="color:var(--muted);font-size:13px">Fechar esta aba não para nada: o processo continua em segundo plano. Pause é manual, por card.</p>
+  </aside>
+</main>
+
+<div id="scrim" onclick="closeDrawer()"></div>
+<aside id="drawer" aria-label="Detalhe da spec"></aside>
+<div class="toast" id="toast"></div>
+
+<script>
+const specs=[
+ {id:'pix-callback-retry',title:'Retry com backoff no callback Pix',status:'run',stage:'backend_impl',pct:55,
+  meta:'kiro/sonnet-4 · 12 min · tentativa 1/3 · módulo pix-callback',risk:'med'},
+ {id:'relatorio-mensal-pdf',title:'Relatório mensal em PDF',status:'wait',stage:'goldfish_review',pct:80,
+  meta:'claude/sonnet-4 · aguardando sua aprovação · módulo relatorios',risk:'low'},
+ {id:'etl-vendas-cnpj',title:'ETL de vendas — divergência de CNPJ',status:'pause',stage:'gates',pct:40,
+  meta:'pausada por você às 09:31 · módulo etl-vendas',risk:'high'},
+ {id:'auth-refresh-token',title:'Refresh token com rotação',status:'done',stage:'pr_creation',pct:100,
+  meta:'PR #482 aberto · gates verdes · módulo auth',risk:'med'},
+];
+const approvals=[
+ {id:'a1',spec:'Pagamento Pix v2',risk:'high',q:'O harness gerou a integração com a API de pagamento Pix. Confirma os campos de callback e o tratamento de retry?',
+  ev:['Diff: 6 arquivos, +412 −38 (módulo pix-callback)','Gates: build ✓ · testes 128/128 ✓ · ArchUnit ✓','Critérios: AC1 ✓ AC2 ✓ AC3 — aguardando você','Goldfish: aprovado com 1 observação menor']},
+ {id:'a2',spec:'Relatório mensal PDF',risk:'low',q:'Layout do cabeçalho gerado com a cor corporativa. Aprova a versão atual?',
+  ev:['Diff: 2 arquivos, +96 −12','Gates: build ✓ · testes 54/54 ✓','Critérios: AC1 ✓ AC2 ✓']},
+ {id:'a3',spec:'ETL de vendas',risk:'med',q:'12.000 registros processados; 3 com divergência de CNPJ. Prosseguir com o restante da spec?',
+  ev:['Diff: 3 arquivos, +210 −45','Gates: build ✓ · testes 87/90 (3 divergências)','Critérios: AC1 ✓ AC2 — aguardando você']},
+];
+const statusLabel={run:'Executando',wait:'Aguardando você',pause:'Pausada',done:'Concluída'};
+const riskLabel={low:'risco baixo',med:'risco médio',high:'risco alto'};
+
+function renderQueue(){
+  document.getElementById('queue').innerHTML=specs.map(s=>`
+  <article class="card ${s.status==='pause'?'paused':''}">
+    <div class="row"><div><div class="title">${s.title}</div><div class="meta">${s.id} · ${s.meta}</div></div>
+      <div class="spacer"></div><span class="chip risk-${s.risk}">${riskLabel[s.risk]}</span>
+      <span class="chip ${s.status}">${statusLabel[s.status]}</span></div>
+    <div class="bar"><i style="width:${s.pct}%"></i></div>
+    <div class="row"><div class="stages">dev → gates → <b>${s.stage}</b> → review → PR</div><div class="spacer"></div>
+      ${s.status==='run'?`<button onclick="togglePause('${s.id}')">⏸ Pausar</button>`:''}
+      ${s.status==='pause'?`<button class="btn-brand" onclick="togglePause('${s.id}')">▶ Retomar</button>`:''}
+      <button onclick="openDrawer('${s.id}')">Detalhe</button></div>
+  </article>`).join('');
+}
+function togglePause(id){
+  const s=specs.find(x=>x.id===id);
+  if(s.status==='run'){s.status='pause';s.meta='pausada por você agora · retoma do stage '+s.stage;toast(s.title+' pausada — as outras specs continuam');}
+  else{s.status='run';s.meta='retomada do stage '+s.stage;toast(s.title+' retomada');}
+  renderQueue();
+}
+function renderApprovals(){
+  document.getElementById('count').textContent=approvals.length;
+  document.getElementById('approvals').innerHTML=approvals.length?approvals.map(a=>`
+  <article class="card" id="card-${a.id}">
+    <div class="row"><div class="title">${a.spec}</div><div class="spacer"></div>
+      <span class="chip risk-${a.risk}">${riskLabel[a.risk]}</span></div>
+    <p style="margin:10px 0 0">${a.q}</p>
+    <div class="evidence"><b>Evidência</b><ul>${a.ev.map(e=>`<li>${e}</li>`).join('')}</ul></div>
+    <textarea id="c-${a.id}" placeholder="Comentário / instrução para o harness (obrigatório para rejeitar)"></textarea>
+    <div class="hint" id="h-${a.id}"></div>
+    <div class="actions">
+      <button class="btn-reject" onclick="decide('${a.id}',false)">Rejeitar</button>
+      <button class="btn-approve" onclick="decide('${a.id}',true)">Aprovar</button>
+    </div>
+  </article>`).join(''):'<div class="card">Nenhuma aprovação pendente. 🎉</div>';
+}
+function decide(id,ok){
+  const c=document.getElementById('c-'+id).value.trim();
+  if(!ok&&!c){document.getElementById('h-'+id).textContent='Rejeição exige comentário — ele volta como instrução para o harness.';return;}
+  const a=approvals.find(x=>x.id===id);
+  approvals.splice(approvals.indexOf(a),1); renderApprovals();
+  toast(ok?`Aprovado: ${a.spec} — fábrica segue em segundo plano`:`Rejeitado: ${a.spec} — comentário enviado ao harness`);
+}
+function approveLow(){
+  const low=approvals.filter(a=>a.risk==='low');
+  if(!low.length)return toast('Nenhum item de baixo risco pendente');
+  low.forEach(a=>approvals.splice(approvals.indexOf(a),1)); renderApprovals();
+  toast(low.length+' item(ns) de baixo risco aprovado(s) em lote');
+}
+function openDrawer(id){
+  const s=specs.find(x=>x.id===id);
+  document.getElementById('drawer').innerHTML=`
+    <div class="row"><div class="title" style="font-size:18px">${s.title}</div><div class="spacer"></div>
+    <button onclick="closeDrawer()">✕</button></div>
+    <p class="meta">${s.id} · ${statusLabel[s.status]} · stage ${s.stage}</p>
+    <h2>Critérios de aceite</h2>
+    <div class="evidence"><ul><li>AC1 ✓ coberto por teste</li><li>AC2 ✓ coberto por teste</li><li>AC3 — aguardando aprovação</li></ul></div>
+    <h2>Log ao vivo</h2>
+    <pre>09:41:02 stage ${s.stage} iniciado
+09:41:18 lendo spec e base de conhecimento
+09:42:03 gates: build ✓ testes ✓ ArchUnit ✓
+09:42:40 aguardando próximo passo…</pre>
+    <p class="meta">Detalhe em gaveta: a fila continua visível atrás e você decide em sequência.</p>`;
+  document.getElementById('drawer').classList.add('open');
+  document.getElementById('scrim').classList.add('open');
+}
+function closeDrawer(){
+  document.getElementById('drawer').classList.remove('open');
+  document.getElementById('scrim').classList.remove('open');
+}
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeDrawer();});
+const drop=document.getElementById('drop');
+['dragover','dragenter'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('drag');}));
+['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('drag');}));
+drop.addEventListener('drop',e=>{
+  const n=e.dataTransfer.files.length||3;
+  document.getElementById('dropMsg').textContent=n+' arquivo(s) recebido(s) — gerando specs para revisão do lote…';
+  toast('Upload recebido: revisão do lote em preparação');
+});
+drop.addEventListener('click',()=>{
+  document.getElementById('dropMsg').textContent='3 PRDs recebidos (simulação) — gerando specs para revisão do lote…';
+});
+let toastTimer;
+function toast(msg){
+  const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');
+  clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),3400);
+}
+renderQueue();renderApprovals();
+</script>
+</body>
+</html>

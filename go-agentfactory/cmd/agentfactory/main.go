@@ -15,6 +15,7 @@ import (
 	"agentfactory/internal/runner"
 	"agentfactory/internal/spec"
 	"agentfactory/internal/state"
+	"agentfactory/internal/ui"
 )
 
 func main() {
@@ -171,6 +172,17 @@ func main() {
 		fmt.Printf("Specs: %d | concluídas: %d | falharam: %d | rodando: %d | aguardando aprovação: %d\n",
 			m.Specs, m.Completed, m.Failed, m.Running, m.Waiting)
 		fmt.Printf("Retries totais: %d | lead time médio (concluídas): %s\n", m.TotalRetries, m.AvgLeadTime)
+
+	case "ui":
+		server := ui.New("")
+		url, err := server.Listen()
+		if err != nil {
+			fmt.Printf("❌ %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Println("PandaBot em", url)
+		fmt.Println("Fechar a aba não para a fábrica. Ctrl+C encerra só a UI.")
+		select {}
 
 	case "multi-run":
 		runMulti()
