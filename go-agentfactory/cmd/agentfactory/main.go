@@ -10,6 +10,8 @@ import (
 	"agentfactory/internal/approval"
 	"agentfactory/internal/batch"
 	"agentfactory/internal/harness"
+	"agentfactory/internal/learning"
+	"agentfactory/internal/metrics"
 	"agentfactory/internal/runner"
 	"agentfactory/internal/spec"
 	"agentfactory/internal/state"
@@ -135,6 +137,40 @@ func main() {
 				fmt.Printf("  ❌ %s: %s não encontrado no PATH\n", rep.Harness, rep.Binary)
 			}
 		}
+
+	case "learn":
+		if len(os.Args) < 4 {
+			fmt.Println("Uso: agentfactory learn report <spec_id> | learn approve <spec_id> <n> <arquivo>")
+			os.Exit(1)
+		}
+		proposals := learning.Report(os.Args[3])
+		if os.Args[2] == "report" {
+			if len(proposals) == 0 {
+				fmt.Println("Nenhum sinal de aprendizado nesta spec.")
+			}
+			for i, p := range proposals {
+				fmt.Printf("[%d] (%s) %s\n    sinal: %s\n", i, p.Action, p.Text, p.Signal)
+			}
+			fmt.Println("Nada entra na base sem aprovação: learn approve <spec_id> <n> <arquivo>")
+		} else if os.Args[2] == "approve" && len(os.Args) >= 6 {
+			var n int
+			fmt.Sscanf(os.Args[4], "%d", &n)
+			if n < 0 || n >= len(proposals) {
+				fmt.Println("Índice inválido")
+				os.Exit(1)
+			}
+			if err := learning.Approve(proposals[n], os.Args[5]); err != nil {
+				fmt.Printf("❌ %v\n", err)
+				os.Exit(1)
+			}
+			fmt.Println("✅ Proposta promovida para", os.Args[5])
+		}
+
+	case "metrics":
+		m := metrics.Collect()
+		fmt.Printf("Specs: %d | concluídas: %d | falharam: %d | rodando: %d | aguardando aprovação: %d\n",
+			m.Specs, m.Completed, m.Failed, m.Running, m.Waiting)
+		fmt.Printf("Retries totais: %d | lead time médio (concluídas): %s\n", m.TotalRetries, m.AvgLeadTime)
 
 	case "multi-run":
 		runMulti()
