@@ -1,193 +1,215 @@
 package runner
 
 import (
+	"bytes"
+	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"agentfactory/internal/spec"
 	"agentfactory/internal/state"
 )
 
-// Runner executa um pipeline de stages definido em uma spec
+// Options controla a execução do pipeline.
+type Options struct {
+	// DryRun escreve o prompt de cada stage sem executar o harness,
+	// sem criar trigger e sem avançar o estado como concluído.
+	DryRun bool
+	// LogDir é a raiz dos logs por spec/stage. Vazio usa "logs".
+	LogDir string
+	// StageTimeout sobrescreve o timeout do stage (testes/ajuste fino).
+	StageTimeout time.Duration
+	// LookPath e RunCommand são injetáveis para testes.
+	LookPath   func(string) (string, error)
+	RunCommand func(ctx context.Context, name string, args []string, stdin string) (string, error)
+}
+
+// Runner executa um pipeline de stages definido em uma spec.
 type Runner struct {
 	Spec     *spec.Spec
 	Root     string
 	HooksBin string
+	Options  Options
 }
 
-// New cria um novo Runner para uma spec
 func New(root, hooksBin string, s *spec.Spec) *Runner {
-	return &Runner{
-		Spec:     s,
-		Root:     root,
-		HooksBin: hooksBin,
-	}
+	return &Runner{Spec: s, Root: root, HooksBin: hooksBin}
 }
 
-// Run executa todo o pipeline da spec
-func (r *Runner) Run() error {
-	stages := r.Spec.Stages
-	if len(stages) == 0 {
-		return fmt.Errorf("spec não tem estágios definidos")
+func (r *Runner) lookPath() func(string) (string, error) {
+	if r.Options.LookPath != nil {
+		return r.Options.LookPath
 	}
+	return exec.LookPath
+}
 
-	stageName := stages[0].Name
+func (r *Runner) logDir() string {
+	if r.Options.LogDir != "" {
+		return r.Options.LogDir
+	}
+	return "logs"
+}
 
-	state.Write(r.Spec.SpecID, state.New(r.Spec.SpecID, stageName))
-
-	return r.executePipeline(stageName)
+// Run executa todo o pipeline da spec.
+func (r *Runner) Run() error {
+	if len(r.Spec.Stages) == 0 {
+		return fmt.Errorf("spec %s não tem stages inline (profile ainda não é resolvido pelo runner)", r.Spec.SpecID)
+	}
+	state.Write(r.Spec.SpecID, state.New(r.Spec.SpecID, r.Spec.Stages[0].Name))
+	return r.executePipeline(r.Spec.Stages[0].Name)
 }
 
 func (r *Runner) executePipeline(currentStage string) error {
-	stages := r.Spec.Stages
-
-	stageIndex := -1
-	for i, s := range stages {
-		if s.Name == currentStage {
-			stageIndex = i
-			break
-		}
+	byName := map[string]spec.Stage{}
+	for _, s := range r.Spec.Stages {
+		byName[s.Name] = s
 	}
-
-	for stageIndex >= 0 && stageIndex < len(stages) {
-		s := stages[stageIndex]
-
+	for currentStage != "" && currentStage != "null" {
+		s, ok := byName[currentStage]
+		if !ok {
+			return fmt.Errorf("stage %q não existe", currentStage)
+		}
 		fmt.Printf("[runner] Executando stage: %s (%s / %s)\n", s.Name, s.Harness, s.Model)
-
-		err := invokeHarness(s.Name, s.Harness, s.Model, s.Input.First(), s.Output.First(), s.Skill, s.TriggerFile, s.PauseBeforeNext)
-		if err != nil {
+		if err := r.invokeHarness(s); err != nil {
 			fmt.Printf("[runner] ERRO no stage %s: %v\n", s.Name, err)
+			st := state.Read(r.Spec.SpecID)
+			st.CurrentSpec = r.Spec.SpecID
+			st.CurrentStage = s.Name
+			st.FailedStage = s.Name
+			st.Error = err.Error()
+			state.Write(r.Spec.SpecID, st)
 			return err
 		}
-
-		state.Write(r.Spec.SpecID, state.State{
-			CurrentSpec:   r.Spec.SpecID,
-			CurrentStage:  s.Next,
-			LastCompleted: s.Name,
-			RetryCount:    0,
-		})
-
-		if s.Next == "null" || s.Next == "" {
-			break
+		if !r.Options.DryRun {
+			st := state.Read(r.Spec.SpecID)
+			st.CurrentSpec = r.Spec.SpecID
+			st.CurrentStage = s.Next
+			st.LastCompleted = s.Name
+			st.Error = ""
+			st.FailedStage = ""
+			state.Write(r.Spec.SpecID, st)
 		}
-
-		nextIndex := -1
-		for i, s2 := range stages {
-			if s2.Name == s.Next {
-				nextIndex = i
-				break
-			}
-		}
-		stageIndex = nextIndex
+		currentStage = s.Next
 	}
-
 	return nil
 }
 
-func invokeHarness(stageName, harness, model, input, output, skillCmd, triggerFile string, pauseNext bool) error {
-	fmt.Printf("[invoke] Iniciando stage: %s via %s\n", stageName, harness)
+func harnessCommand(harness, model string) (string, []string, error) {
+	switch harness {
+	case "kiro":
+		return "kiro", []string{"--model", model, "--prompt-stdin"}, nil
+	case "copilot":
+		return "gh", []string{"copilot", "suggest", "--prompt-stdin"}, nil
+	case "claude":
+		return "claude", []string{"-p", "--model", model}, nil
+	default:
+		return "", nil, fmt.Errorf("harness desconhecido: %s", harness)
+	}
+}
 
-	inputResolved := resolvePath(input)
-	outputResolved := resolvePath(output)
+func (r *Runner) invokeHarness(s spec.Stage) error {
+	input := s.Input.First()
+	output := s.Output.First()
+	if output != "" {
+		if err := os.MkdirAll(filepath.Dir(output), 0o755); err != nil {
+			return err
+		}
+	}
+	prompt := buildPrompt(s.Name, input, output, s.Model)
+	if s.Skill != "" {
+		prompt += "\n\nUse a skill: " + strings.TrimPrefix(s.Skill, "skill:")
+	}
 
-	os.MkdirAll(filepath.Dir(outputResolved), 0755)
+	name, args, err := harnessCommand(s.Harness, s.Model)
+	if err != nil {
+		return err
+	}
 
-	prompt := buildPrompt(stageName, inputResolved, outputResolved, model)
-
-	if skillCmd != "" && skillCmd != "skill:" {
-		if strings.HasPrefix(skillCmd, "skill:") {
-			prompt += "\n\nUse a skill: " + strings.TrimPrefix(skillCmd, "skill:")
+	start := time.Now()
+	var outputText string
+	var runErr error
+	if r.Options.DryRun {
+		outputText = "[dry-run] harness não executado"
+		if output != "" {
+			_ = os.MkdirAll(output, 0o755)
+			_ = os.WriteFile(filepath.Join(output, s.Harness+"-prompt.md"), []byte(prompt), 0o644)
+		}
+	} else {
+		if _, err := r.lookPath()(name); err != nil {
+			// Falso verde nunca: CLI ausente é falha do stage.
+			runErr = fmt.Errorf("CLI do harness %s (%s) não encontrado no PATH; stage não executado", s.Harness, name)
 		} else {
-			prompt += "\n\nExecute a skill em: " + skillCmd
+			timeout := time.Duration(s.TimeoutMinutes) * time.Minute
+			if r.Options.StageTimeout > 0 {
+				timeout = r.Options.StageTimeout
+			}
+			ctx := context.Background()
+			cancel := func() {}
+			if timeout > 0 {
+				ctx, cancel = context.WithTimeout(ctx, timeout)
+			}
+			outputText, runErr = r.runCommand(ctx, name, args, prompt)
+			cancel()
+			if ctx.Err() == context.DeadlineExceeded {
+				runErr = fmt.Errorf("stage %s excedeu o timeout de %s", s.Name, timeout)
+			}
 		}
 	}
 
-	var execErr error
-	switch harness {
-	case "kiro":
-		execErr = runKiro(model, prompt, outputResolved)
-	case "copilot":
-		execErr = runCopilot(model, prompt, outputResolved)
-	case "claude":
-		execErr = runClaude(model, prompt, outputResolved)
-	default:
-		return fmt.Errorf("harness desconhecido: %s", harness)
+	r.writeLog(s, prompt, outputText, runErr, time.Since(start))
+	if runErr != nil {
+		return runErr
 	}
-
-	if execErr != nil {
-		return execErr
+	if r.Options.DryRun {
+		return nil // dry-run não cria trigger nem avança como concluído
 	}
-
-	if triggerFile != "" && triggerFile != "null" {
-		triggerResolved := resolvePath(triggerFile)
-		os.MkdirAll(filepath.Dir(triggerResolved), 0755)
-		os.WriteFile(triggerResolved, []byte{}, 0644)
-		fmt.Printf("[invoke] Trigger file criado: %s\n", triggerResolved)
+	if s.TriggerFile != "" && s.TriggerFile != "null" {
+		if err := os.MkdirAll(filepath.Dir(s.TriggerFile), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(s.TriggerFile, []byte{}, 0o644); err != nil {
+			return err
+		}
 	}
-
-	if pauseNext {
-		fmt.Printf("[invoke] Pausa antes do próximo stage. Criando arquivo de pausa...\n")
-		pauseFile := filepath.Dir(outputResolved) + "/pause_" + stageName + ".resume"
-		os.MkdirAll(filepath.Dir(pauseFile), 0755)
-		os.WriteFile(pauseFile, []byte{}, 0644)
-		fmt.Printf("[invoke] Aguardando remoção de: %s\n", pauseFile)
+	if s.PauseBeforeNext || s.HumanGate {
+		// Gate humano real é a issue #5; aqui apenas registramos a pausa.
+		fmt.Printf("[invoke] Stage %s pede pausa/gate humano antes do próximo (issue #5)\n", s.Name)
 	}
-
 	return nil
+}
+
+func (r *Runner) runCommand(ctx context.Context, name string, args []string, stdin string) (string, error) {
+	if r.Options.RunCommand != nil {
+		return r.Options.RunCommand(ctx, name, args, stdin)
+	}
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Stdin = strings.NewReader(stdin)
+	var buf bytes.Buffer
+	cmd.Stdout = io.MultiWriter(os.Stdout, &buf)
+	cmd.Stderr = io.MultiWriter(os.Stderr, &buf)
+	err := cmd.Run()
+	return buf.String(), err
+}
+
+func (r *Runner) writeLog(s spec.Stage, prompt, output string, runErr error, dur time.Duration) {
+	dir := filepath.Join(r.logDir(), r.Spec.SpecID)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return
+	}
+	status := "ok"
+	if runErr != nil {
+		status = "erro: " + runErr.Error()
+	}
+	content := fmt.Sprintf("spec: %s\nstage: %s\nharness: %s\nmodel: %s\ndry_run: %v\nduracao: %s\nstatus: %s\n\n--- prompt ---\n%s\n\n--- saida ---\n%s\n",
+		r.Spec.SpecID, s.Name, s.Harness, s.Model, r.Options.DryRun, dur.Round(time.Millisecond), status, prompt, output)
+	_ = os.WriteFile(filepath.Join(dir, s.Name+".log"), []byte(content), 0o644)
 }
 
 func buildPrompt(stageName, input, output, model string) string {
-	return "# Claude/Kiro/Copilot Agent - Stage: " + stageName + "\n\n## Contexto\n- **Input**: " + input + "\n- **Output**: " + output + "\n- **Model**: " + model + "\n\n## Instruções\nVocê está executando o stage **" + stageName + "**.\n\n### Input\nO input para este stage está em: " + input + "\n\n### Output Esperado\nGere o resultado em: " + output + "\n\n### Regras\n1. Leia a spec completa para entender o contexto geral\n2. Foque apenas no stage atual\n3. Escreva arquivos apenas no diretório de output\n4. Crie um arquivo `.done` no output ao finalizar\n5. Não modifique arquivos fora do output\n"
-}
-
-func resolvePath(p string) string {
-	if filepath.IsAbs(p) {
-		return p
-	}
-	return p
-}
-
-func runKiro(model, prompt, outputDir string) error {
-	fmt.Printf("[invoke] Executando Kiro CLI (model: %s)...\n", model)
-	if _, err := exec.LookPath("kiro"); err != nil {
-		fmt.Printf("[invoke] Kiro CLI não encontrado, simulando...\n")
-		os.WriteFile(filepath.Join(outputDir, "kiro-prompt.md"), []byte(prompt), 0644)
-		return nil
-	}
-	cmd := exec.Command("kiro", "--model", model, "--prompt-stdin")
-	cmd.Stdin = strings.NewReader(prompt)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	return cmd.Run()
-}
-
-func runCopilot(model, prompt, outputDir string) error {
-	fmt.Printf("[invoke] Executando GitHub Copilot CLI (model: %s)...\n", model)
-	if _, err := exec.LookPath("gh"); err != nil {
-		fmt.Printf("[invoke] GitHub Copilot CLI não encontrado, simulando...\n")
-		os.WriteFile(filepath.Join(outputDir, "copilot-prompt.md"), []byte(prompt), 0644)
-		return nil
-	}
-	cmd := exec.Command("gh", "copilot", "suggest", "--prompt-stdin")
-	cmd.Stdin = strings.NewReader(prompt)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	return cmd.Run()
-}
-
-func runClaude(model, prompt, outputDir string) error {
-	fmt.Printf("[invoke] Executando Claude Code CLI (model: %s)...\n", model)
-	if _, err := exec.LookPath("claude"); err != nil {
-		fmt.Printf("[invoke] Claude CLI não encontrado, simulando...\n")
-		os.WriteFile(filepath.Join(outputDir, "claude-prompt.md"), []byte(prompt), 0644)
-		return nil
-	}
-	cmd := exec.Command("claude", "-p", "--model", model)
-	cmd.Stdin = strings.NewReader(prompt)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	return cmd.Run()
+	return "# Agent - Stage: " + stageName + "\n\n## Contexto\n- **Input**: " + input + "\n- **Output**: " + output + "\n- **Model**: " + model + "\n\n## Instruções\nVocê está executando o stage **" + stageName + "**.\n\n### Regras\n1. Leia a spec completa para entender o contexto geral\n2. Foque apenas no stage atual\n3. Escreva arquivos apenas no diretório de output\n4. Crie um arquivo `.done` no output ao finalizar\n5. Não modifique arquivos fora do output\n"
 }
