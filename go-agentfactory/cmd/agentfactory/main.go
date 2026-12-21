@@ -9,6 +9,7 @@ import (
 
 	"agentfactory/internal/approval"
 	"agentfactory/internal/batch"
+	"agentfactory/internal/harness"
 	"agentfactory/internal/runner"
 	"agentfactory/internal/spec"
 	"agentfactory/internal/state"
@@ -124,6 +125,16 @@ func main() {
 			os.Exit(1)
 		}
 		fmt.Println("✅ Lote pronto para liberar a fila.")
+
+	case "doctor":
+		fmt.Println("Harnesses:")
+		for _, rep := range harness.Doctor() {
+			if rep.Found {
+				fmt.Printf("  ✅ %s: %s (%s)\n", rep.Harness, rep.Binary, rep.Version)
+			} else {
+				fmt.Printf("  ❌ %s: %s não encontrado no PATH\n", rep.Harness, rep.Binary)
+			}
+		}
 
 	case "multi-run":
 		runMulti()
