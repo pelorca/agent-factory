@@ -15,7 +15,9 @@ import (
 	"agentfactory/internal/runner"
 	"agentfactory/internal/spec"
 	"agentfactory/internal/state"
+	"agentfactory/internal/tray"
 	"agentfactory/internal/ui"
+	"agentfactory/internal/updater"
 )
 
 func main() {
@@ -183,6 +185,29 @@ func main() {
 		fmt.Println("PandaBot em", url)
 		fmt.Println("Fechar a aba não para a fábrica. Ctrl+C encerra só a UI.")
 		select {}
+
+	case "tray":
+		if len(os.Args) >= 3 && os.Args[2] == "install-autostart" {
+			exe, _ := os.Executable()
+			path, err := tray.InstallAutostart(exe + " ui")
+			if err != nil {
+				fmt.Printf("❌ %v\n", err)
+				os.Exit(1)
+			}
+			fmt.Println("✅ Autostart registrado em", path)
+		} else {
+			fmt.Println("Uso: agentfactory tray install-autostart")
+		}
+
+	case "update":
+		cur := updater.Current()
+		fmt.Printf("Versões instaladas: skills=%s mcps=%s base=%s\n",
+			cur.SkillsVersion, cur.MCPsVersion, cur.BaseVersion)
+		if ok, reason := updater.CanApply(); ok {
+			fmt.Println("✅ Seguro atualizar agora:", reason)
+		} else {
+			fmt.Println("⏳ Atualização adiada:", reason)
+		}
 
 	case "multi-run":
 		runMulti()
