@@ -3,6 +3,7 @@ package runner
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -43,6 +44,7 @@ type Runner struct {
 	HooksBin string
 	Options  Options
 	profile  *spec.Profile
+	feedback string
 }
 
 func New(root, hooksBin string, s *spec.Spec) *Runner {
@@ -94,25 +96,65 @@ func (r *Runner) Run() error {
 
 func (r *Runner) executePipeline(currentStage string) error {
 	byName := map[string]spec.Stage{}
+	order := []string{}
 	for _, s := range r.Spec.Stages {
 		byName[s.Name] = s
+		order = append(order, s.Name)
 	}
+	attempts := map[string]int{}
 	for currentStage != "" && currentStage != "null" {
 		s, ok := byName[currentStage]
 		if !ok {
 			return fmt.Errorf("stage %q não existe", currentStage)
 		}
-		fmt.Printf("[runner] Executando stage: %s (%s / %s)\n", s.Name, s.Harness, s.Model)
-		if err := r.invokeHarness(s); err != nil {
-			fmt.Printf("[runner] ERRO no stage %s: %v\n", s.Name, err)
+		maxAttempts := s.MaxRetries
+		if maxAttempts <= 0 {
+			maxAttempts = 1
+		}
+		var err error
+		for attempt := 1; attempt <= maxAttempts; attempt++ {
+			attempts[s.Name]++
+			fmt.Printf("[runner] Executando stage: %s (%s / %s) tentativa %d/%d\n",
+				s.Name, s.Harness, s.Model, attempt, maxAttempts)
+			err = r.invokeHarness(s)
+			if err == nil {
+				break
+			}
+			r.feedback = fmt.Sprintf("O stage %s falhou: %v", s.Name, err)
+			fmt.Printf("[runner] Stage %s falhou (tentativa %d/%d): %v\n", s.Name, attempt, maxAttempts, err)
+		}
+		if err != nil {
 			st := state.Read(r.Spec.SpecID)
 			st.CurrentSpec = r.Spec.SpecID
-			st.CurrentStage = s.Name
 			st.FailedStage = s.Name
 			st.Error = err.Error()
-			state.TransitionTo(r.Spec.SpecID, st, state.StatusFailed, s.Name, "sistema", err.Error())
+			st.RetryCount = attempts[s.Name]
+			state.TransitionTo(r.Spec.SpecID, st, state.StatusFailed, s.Name, "sistema",
+				fmt.Sprintf("esgotadas %d tentativas: %v", maxAttempts, err))
 			return err
 		}
+		// Veredito estruturado do review: changes_requested volta ao
+		// stage de implementação anterior com os achados como feedback.
+		if s.Verdict == "structured" && !r.Options.DryRun {
+			verdict, findings, verr := readVerdict(s)
+			if verr != nil {
+				return verr
+			}
+			if verdict == "changes_requested" {
+				prev := previousAgentStage(order, byName, s.Name)
+				if prev == "" {
+					return fmt.Errorf("review pediu mudanças mas não há stage de implementação anterior")
+				}
+				if attempts[prev] >= maxCorrectionRounds(r) {
+					return fmt.Errorf("loop de correção esgotado (%d voltas) no review %s", attempts[prev], s.Name)
+				}
+				r.feedback = "O review (goldfish) pediu mudanças:\n" + findings
+				fmt.Printf("[runner] Review pediu mudanças; voltando para %s\n", prev)
+				currentStage = prev
+				continue
+			}
+		}
+		r.feedback = ""
 		if !r.Options.DryRun {
 			st := state.Read(r.Spec.SpecID)
 			st.CurrentSpec = r.Spec.SpecID
@@ -125,6 +167,46 @@ func (r *Runner) executePipeline(currentStage string) error {
 		currentStage = s.Next
 	}
 	return nil
+}
+
+func maxCorrectionRounds(r *Runner) int {
+	if r.profile != nil && r.profile.Limits.MaxAttemptsPerSpec > 0 {
+		return r.profile.Limits.MaxAttemptsPerSpec
+	}
+	return 3
+}
+
+func previousAgentStage(order []string, byName map[string]spec.Stage, current string) string {
+	prev := ""
+	for _, name := range order {
+		if name == current {
+			return prev
+		}
+		if byName[name].Type != "deterministic" {
+			prev = name
+		}
+	}
+	return ""
+}
+
+// readVerdict lê <output>/verdict.json do stage de review.
+func readVerdict(s spec.Stage) (string, string, error) {
+	path := filepath.Join(s.Output.First(), "verdict.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", "", fmt.Errorf("review %s sem veredito estruturado em %s", s.Name, path)
+	}
+	var v struct {
+		Verdict  string   `json:"verdict"`
+		Findings []string `json:"findings"`
+	}
+	if err := json.Unmarshal(data, &v); err != nil {
+		return "", "", fmt.Errorf("veredito inválido em %s: %w", path, err)
+	}
+	if v.Verdict != "approved" && v.Verdict != "changes_requested" {
+		return "", "", fmt.Errorf("veredito desconhecido %q em %s", v.Verdict, path)
+	}
+	return v.Verdict, strings.Join(v.Findings, "\n"), nil
 }
 
 func harnessCommand(harness, model string) (string, []string, error) {
@@ -149,6 +231,9 @@ func (r *Runner) invokeHarness(s spec.Stage) error {
 		}
 	}
 	prompt := buildPrompt(s.Name, input, output, s.Model)
+	if r.feedback != "" {
+		prompt += "\n\n## Correção solicitada (tentativa anterior)\n" + r.feedback + "\nCorrija os pontos acima sem regredir o que já passava.\n"
+	}
 	if s.Skill != "" {
 		prompt += "\n\nUse a skill: " + strings.TrimPrefix(s.Skill, "skill:")
 	}
