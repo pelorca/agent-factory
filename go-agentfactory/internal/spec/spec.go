@@ -119,6 +119,10 @@ type Stage struct {
 	Next            string     `yaml:"next"`
 	PauseBeforeNext bool       `yaml:"pause_before_next"`
 	HumanGate       bool       `yaml:"human_gate"`
+	// Type: "" ou "agent" (harness) | "deterministic" (comandos do runner).
+	Type     string   `yaml:"type"`
+	Commands []string `yaml:"commands"`
+	Verdict  string   `yaml:"verdict"`
 }
 
 var knownHarnesses = map[string]bool{"kiro": true, "copilot": true, "claude": true}
@@ -199,6 +203,9 @@ func (s *Spec) Validate() error {
 			add("stages: nome %q duplicado", st.Name)
 		}
 		stageNames[st.Name] = true
+		if st.Type == "deterministic" && len(st.Commands) == 0 {
+			add("stages[%d] (%s).commands: stage determinístico exige comandos", i, st.Name)
+		}
 		if st.Harness != "" && !knownHarnesses[st.Harness] {
 			add("stages[%d] (%s).harness: %q desconhecido", i, st.Name, st.Harness)
 		}
