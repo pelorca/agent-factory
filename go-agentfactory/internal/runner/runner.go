@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"agentfactory/internal/approval"
+	"agentfactory/internal/audit"
+	"agentfactory/internal/harness"
 	"agentfactory/internal/spec"
 	"agentfactory/internal/state"
 	"agentfactory/internal/workspace"
@@ -87,6 +89,7 @@ func (r *Runner) Run() error {
 		}
 		r.Options.WorkDir = ws.Dir
 		fmt.Printf("[runner] Worktree isolado: %s (branch %s)\n", ws.Dir, ws.Branch)
+		audit.Log(r.Spec.SpecID, "sistema", "worktree "+ws.Dir+" branch "+ws.Branch)
 	}
 	state.Write(r.Spec.SpecID, state.New(r.Spec.SpecID, r.Spec.Stages[0].Name))
 	err = r.executePipeline(r.Spec.Stages[0].Name)
@@ -218,19 +221,6 @@ func readVerdict(s spec.Stage) (string, string, error) {
 	return v.Verdict, strings.Join(v.Findings, "\n"), nil
 }
 
-func harnessCommand(harness, model string) (string, []string, error) {
-	switch harness {
-	case "kiro":
-		return "kiro", []string{"--model", model, "--prompt-stdin"}, nil
-	case "copilot":
-		return "gh", []string{"copilot", "suggest", "--prompt-stdin"}, nil
-	case "claude":
-		return "claude", []string{"-p", "--model", model}, nil
-	default:
-		return "", nil, fmt.Errorf("harness desconhecido: %s", harness)
-	}
-}
-
 func (r *Runner) invokeHarness(s spec.Stage) error {
 	input := s.Input.First()
 	output := s.Output.First()
@@ -250,9 +240,13 @@ func (r *Runner) invokeHarness(s spec.Stage) error {
 	if s.Type == "deterministic" {
 		return r.runGates(s)
 	}
-	name, args, err := harnessCommand(s.Harness, s.Model)
+	name, args, useStdin, err := harness.Resolve(s.Harness, s.Model, prompt)
 	if err != nil {
 		return err
+	}
+	stdin := ""
+	if useStdin {
+		stdin = prompt
 	}
 
 	start := time.Now()
@@ -278,7 +272,7 @@ func (r *Runner) invokeHarness(s spec.Stage) error {
 			if timeout > 0 {
 				ctx, cancel = context.WithTimeout(ctx, timeout)
 			}
-			outputText, runErr = r.runCommand(ctx, name, args, prompt)
+			outputText, runErr = r.runCommand(ctx, name, args, stdin)
 			cancel()
 			if ctx.Err() == context.DeadlineExceeded {
 				runErr = fmt.Errorf("stage %s excedeu o timeout de %s", s.Name, timeout)
@@ -330,8 +324,8 @@ func (r *Runner) writeLog(s spec.Stage, prompt, output string, runErr error, dur
 	if runErr != nil {
 		status = "erro: " + runErr.Error()
 	}
-	content := fmt.Sprintf("spec: %s\nstage: %s\nharness: %s\nmodel: %s\ndry_run: %v\nduracao: %s\nstatus: %s\n\n--- prompt ---\n%s\n\n--- saida ---\n%s\n",
-		r.Spec.SpecID, s.Name, s.Harness, s.Model, r.Options.DryRun, dur.Round(time.Millisecond), status, prompt, output)
+	content := audit.Redact(fmt.Sprintf("spec: %s\nstage: %s\nharness: %s\nmodel: %s\ndry_run: %v\nduracao: %s\nstatus: %s\n\n--- prompt ---\n%s\n\n--- saida ---\n%s\n",
+		r.Spec.SpecID, s.Name, s.Harness, s.Model, r.Options.DryRun, dur.Round(time.Millisecond), status, prompt, output))
 	_ = os.WriteFile(filepath.Join(dir, s.Name+".log"), []byte(content), 0o644)
 }
 
