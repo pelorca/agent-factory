@@ -14,6 +14,7 @@ import (
 
 	"agentfactory/internal/approval"
 	"agentfactory/internal/audit"
+	"agentfactory/internal/gatereport"
 	"agentfactory/internal/harness"
 	"agentfactory/internal/spec"
 	"agentfactory/internal/state"
@@ -349,6 +350,7 @@ func buildPrompt(stageName, input, output, model string) string {
 func (r *Runner) runGates(s spec.Stage) error {
 	start := time.Now()
 	var out strings.Builder
+	report := gatereport.Report{SpecID: r.Spec.SpecID, Commit: gatereport.HeadCommit(r.Options.WorkDir), StartedAt: start.Format(time.RFC3339)}
 	for _, command := range s.Commands {
 		fmt.Printf("[gates] %s\n", command)
 		if r.Options.DryRun {
@@ -365,15 +367,21 @@ func (r *Runner) runGates(s spec.Stage) error {
 		if timeout > 0 {
 			ctx, cancel = context.WithTimeout(ctx, timeout)
 		}
+		cmdStart := time.Now()
 		text, err := r.runCommand(ctx, name, args, "")
 		cancel()
+		report.Entries = append(report.Entries, gatereport.Entry{
+			Command: command, ExitOK: err == nil,
+			DurationMs: time.Since(cmdStart).Milliseconds()})
 		out.WriteString("$ " + command + "\n" + text + "\n")
 		if err != nil {
 			runErr := fmt.Errorf("gate falhou: %s (%v)", command, err)
+			gatereport.Write(report)
 			r.writeLog(s, strings.Join(s.Commands, "\n"), out.String(), runErr, time.Since(start))
 			return runErr
 		}
 	}
+	gatereport.Write(report)
 	r.writeLog(s, strings.Join(s.Commands, "\n"), out.String(), nil, time.Since(start))
 	return nil
 }
