@@ -9,6 +9,7 @@ import (
 
 	"agentfactory/internal/approval"
 	"agentfactory/internal/batch"
+	"agentfactory/internal/gatereport"
 	"agentfactory/internal/harness"
 	"agentfactory/internal/learning"
 	"agentfactory/internal/metrics"
@@ -207,6 +208,32 @@ func main() {
 			fmt.Println("✅ Seguro atualizar agora:", reason)
 		} else {
 			fmt.Println("⏳ Atualização adiada:", reason)
+		}
+
+	case "gates":
+		if len(os.Args) < 4 {
+			fmt.Println("Uso: agentfactory gates check <spec_id> [repo] | gates hook <repo> <spec_id>")
+			os.Exit(1)
+		}
+		if os.Args[2] == "check" {
+			dir := "."
+			if len(os.Args) >= 5 {
+				dir = os.Args[4]
+			}
+			ok, reason := gatereport.Fresh(os.Args[3], dir)
+			if !ok {
+				fmt.Println("❌", reason)
+				os.Exit(1)
+			}
+			fmt.Println("✅", reason)
+		} else if os.Args[2] == "hook" && len(os.Args) >= 5 {
+			exe, _ := os.Executable()
+			path, err := gatereport.InstallPrePush(os.Args[3], os.Args[4], exe)
+			if err != nil {
+				fmt.Printf("❌ %v\n", err)
+				os.Exit(1)
+			}
+			fmt.Println("✅ Hook pre-push local instalado em", path)
 		}
 
 	case "multi-run":
