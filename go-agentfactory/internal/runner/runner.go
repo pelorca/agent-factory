@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"agentfactory/internal/approval"
 	"agentfactory/internal/spec"
 	"agentfactory/internal/state"
 	"agentfactory/internal/workspace"
@@ -32,6 +33,9 @@ type Options struct {
 	NoIsolation bool
 	// ProfilesDir é onde vivem os perfis (vazio: profiles).
 	ProfilesDir string
+	// GatePoll/GateTimeout controlam a espera do gate humano.
+	GatePoll    time.Duration
+	GateTimeout time.Duration
 	// LookPath e RunCommand são injetáveis para testes.
 	LookPath   func(string) (string, error)
 	RunCommand func(ctx context.Context, name string, args []string, stdin string) (string, error)
@@ -106,6 +110,11 @@ func (r *Runner) executePipeline(currentStage string) error {
 		s, ok := byName[currentStage]
 		if !ok {
 			return fmt.Errorf("stage %q não existe", currentStage)
+		}
+		if r.needsHumanGate(s) && !r.Options.DryRun {
+			if err := r.waitHumanGate(s); err != nil {
+				return err
+			}
 		}
 		maxAttempts := s.MaxRetries
 		if maxAttempts <= 0 {
@@ -292,10 +301,7 @@ func (r *Runner) invokeHarness(s spec.Stage) error {
 			return err
 		}
 	}
-	if s.PauseBeforeNext || s.HumanGate {
-		// Gate humano real é a issue #5; aqui apenas registramos a pausa.
-		fmt.Printf("[invoke] Stage %s pede pausa/gate humano antes do próximo (issue #5)\n", s.Name)
-	}
+
 	return nil
 }
 
@@ -365,5 +371,42 @@ func (r *Runner) runGates(s spec.Stage) error {
 		}
 	}
 	r.writeLog(s, strings.Join(s.Commands, "\n"), out.String(), nil, time.Since(start))
+	return nil
+}
+
+// needsHumanGate: gate declarado no stage, ou before_pr do perfil,
+// ou spec de risco alto antes do PR.
+func (r *Runner) needsHumanGate(s spec.Stage) bool {
+	if s.HumanGate || s.PauseBeforeNext {
+		return true
+	}
+	if s.Name == "pr_creation" {
+		if r.Spec.Overrides.HumanGateBeforePR != nil {
+			return *r.Spec.Overrides.HumanGateBeforePR
+		}
+		if r.Spec.Risk == "high" {
+			return true
+		}
+		if r.profile != nil && r.profile.HumanGates.BeforePR {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *Runner) waitHumanGate(s spec.Stage) error {
+	question := fmt.Sprintf("Aprovar a execução do stage %s da spec %s?", s.Name, r.Spec.SpecID)
+	if err := approval.Ask(r.Spec.SpecID, s.Name, question); err != nil {
+		return err
+	}
+	fmt.Printf("[gate] Aguardando aprovação humana: agentfactory approve %s | reject %s --comment \"...\"\n",
+		r.Spec.SpecID, r.Spec.SpecID)
+	req, err := approval.Wait(r.Spec.SpecID, r.Options.GatePoll, r.Options.GateTimeout)
+	if err != nil {
+		return err
+	}
+	if req.Decision != "approved" {
+		return fmt.Errorf("gate humano rejeitou o stage %s: %s", s.Name, req.Comment)
+	}
 	return nil
 }

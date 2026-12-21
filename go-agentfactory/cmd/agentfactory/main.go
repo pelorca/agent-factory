@@ -7,8 +7,10 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"agentfactory/internal/approval"
 	"agentfactory/internal/runner"
 	"agentfactory/internal/spec"
+	"agentfactory/internal/state"
 )
 
 func main() {
@@ -65,6 +67,39 @@ func main() {
 			os.Exit(1)
 		}
 		fmt.Printf("✅ Spec válida: %s (%s)\n", s.SpecID, s.Title)
+
+	case "approve", "reject":
+		if len(os.Args) < 3 {
+			fmt.Printf("Uso: agentfactory %s <spec_id> [--comment texto]\n", os.Args[1])
+			os.Exit(1)
+		}
+		comment := ""
+		for i := 3; i+1 < len(os.Args); i++ {
+			if os.Args[i] == "--comment" {
+				comment = os.Args[i+1]
+			}
+		}
+		by := os.Getenv("USER")
+		if by == "" {
+			by = os.Getenv("USERNAME")
+		}
+		if err := approval.Decide(os.Args[2], os.Args[1] == "approve", by, comment); err != nil {
+			fmt.Printf("❌ %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("✅ Decisão registrada para %s\n", os.Args[2])
+
+	case "status":
+		if len(os.Args) < 3 {
+			fmt.Println("Uso: agentfactory status <spec_id>")
+			os.Exit(1)
+		}
+		st := state.Read(os.Args[2])
+		fmt.Printf("spec: %s\nstatus: %s\nstage: %s\núltimo concluído: %s\natualizado: %s\n",
+			st.CurrentSpec, st.Status, st.CurrentStage, st.LastCompleted, st.UpdatedAt)
+		if req, err := approval.Read(os.Args[2]); err == nil && req.Decision == "" {
+			fmt.Printf("aprovação pendente: %s\n", req.Question)
+		}
 
 	case "multi-run":
 		runMulti()
