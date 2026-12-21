@@ -117,3 +117,64 @@ func TestGateVerdePassa(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRetryComFeedbackAtePassar(t *testing.T) {
+	dir := t.TempDir()
+	chdir(t, dir)
+	s := testSpec(dir)
+	s.Stages[0].MaxRetries = 3
+	r := New(dir, "", s)
+	r.Options.NoIsolation = true
+	r.Options.LogDir = filepath.Join(dir, "logs")
+	r.Options.LookPath = func(string) (string, error) { return "/bin/true", nil }
+	calls := 0
+	var lastPrompt string
+	r.Options.RunCommand = func(ctx context.Context, name string, args []string, stdin string) (string, error) {
+		calls++
+		lastPrompt = stdin
+		if calls < 3 {
+			return "erro", errors.New("build quebrado")
+		}
+		return "ok", nil
+	}
+	if err := r.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 3 || !strings.Contains(lastPrompt, "Correção solicitada") {
+		t.Fatalf("retry/feedback falhou: calls=%d prompt=%q", calls, lastPrompt)
+	}
+}
+
+func TestReviewChangesRequestedVoltaParaImpl(t *testing.T) {
+	dir := t.TempDir()
+	chdir(t, dir)
+	out := filepath.Join(dir, "out") + string(os.PathSeparator)
+	s := &spec.Spec{SpecID: "feature-y", Title: "Y", Stages: []spec.Stage{
+		{Name: "impl", Harness: "claude", Model: "m", Output: spec.StringList{out}, Next: "review"},
+		{Name: "review", Harness: "claude", Model: "m", Output: spec.StringList{out}, Verdict: "structured"},
+	}}
+	r := New(dir, "", s)
+	r.Options.NoIsolation = true
+	r.Options.LogDir = filepath.Join(dir, "logs")
+	r.Options.LookPath = func(string) (string, error) { return "/bin/true", nil }
+	reviews := 0
+	r.Options.RunCommand = func(ctx context.Context, name string, args []string, stdin string) (string, error) {
+		if strings.Contains(stdin, "Stage: review") {
+			reviews++
+			verdict := "approved"
+			if reviews == 1 {
+				verdict = "changes_requested"
+			}
+			os.MkdirAll(out, 0o755)
+			os.WriteFile(filepath.Join(out, "verdict.json"),
+				[]byte(`{"verdict":"`+verdict+`","findings":["AC2 sem teste"]}`), 0o644)
+		}
+		return "ok", nil
+	}
+	if err := r.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if reviews != 2 {
+		t.Fatalf("esperava 2 reviews (volta ao impl), veio %d", reviews)
+	}
+}
