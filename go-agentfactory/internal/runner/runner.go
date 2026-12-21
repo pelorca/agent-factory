@@ -60,8 +60,17 @@ func (r *Runner) Run() error {
 	if len(r.Spec.Stages) == 0 {
 		return fmt.Errorf("spec %s não tem stages inline (profile ainda não é resolvido pelo runner)", r.Spec.SpecID)
 	}
+	if prev, recovered := state.Recover(r.Spec.SpecID); recovered {
+		fmt.Printf("[runner] Estado anterior recuperado (stage %s); retomando do início do pipeline\n", prev.CurrentStage)
+	}
 	state.Write(r.Spec.SpecID, state.New(r.Spec.SpecID, r.Spec.Stages[0].Name))
-	return r.executePipeline(r.Spec.Stages[0].Name)
+	err := r.executePipeline(r.Spec.Stages[0].Name)
+	if err == nil && !r.Options.DryRun {
+		st := state.Read(r.Spec.SpecID)
+		st.CompletedAt = st.UpdatedAt
+		state.TransitionTo(r.Spec.SpecID, st, state.StatusCompleted, "", "sistema", "pipeline concluído")
+	}
+	return err
 }
 
 func (r *Runner) executePipeline(currentStage string) error {
@@ -82,7 +91,7 @@ func (r *Runner) executePipeline(currentStage string) error {
 			st.CurrentStage = s.Name
 			st.FailedStage = s.Name
 			st.Error = err.Error()
-			state.Write(r.Spec.SpecID, st)
+			state.TransitionTo(r.Spec.SpecID, st, state.StatusFailed, s.Name, "sistema", err.Error())
 			return err
 		}
 		if !r.Options.DryRun {
