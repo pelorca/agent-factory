@@ -16,7 +16,7 @@ func main() {
 		fmt.Println("Uso: agentfactory <comando> [argumentos]")
 		fmt.Println("")
 		fmt.Println("Comandos disponíveis:")
-		fmt.Println("  run <spec-file>")
+		fmt.Println("  run [--dry-run] <spec-file>")
 		fmt.Println("  multi-run")
 		fmt.Println("  test")
 		os.Exit(1)
@@ -30,13 +30,24 @@ func main() {
 			fmt.Println("Uso: agentfactory run <spec-file>")
 			os.Exit(1)
 		}
-		specFile := os.Args[2]
+		args := os.Args[2:]
+		dryRun := false
+		if len(args) > 0 && args[0] == "--dry-run" {
+			dryRun = true
+			args = args[1:]
+		}
+		if len(args) < 1 {
+			fmt.Println("Uso: agentfactory run [--dry-run] <spec-file>")
+			os.Exit(1)
+		}
+		specFile := args[0]
 		s, err := spec.Parse(specFile)
 		if err != nil {
 			fmt.Printf("Erro ao parsear spec: %v\n", err)
 			os.Exit(1)
 		}
 		r := runner.New(".", "", s)
+		r.Options.DryRun = dryRun
 		if err := r.Run(); err != nil {
 			fmt.Printf("Erro ao executar pipeline: %v\n", err)
 			os.Exit(1)
