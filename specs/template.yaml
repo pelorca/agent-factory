@@ -1,0 +1,48 @@
+# Template de spec — AgentFactory (backend, execução local por dev)
+#
+# A spec declara O QUÊ será entregue. O COMO (stages, gates, harness,
+# modelo) mora no perfil referenciado em `profile:` e só é sobrescrito
+# em `overrides:` quando a entrega foge do padrão.
+#
+# Gerada pela skill PRD -> spec a partir de um PRD em .md.
+# Spec inválida (schema/lint) não entra na fila da fábrica.
+
+spec_id: "pix-callback-retry"        # único, kebab-case
+title: "Retry com backoff no callback Pix"
+profile: "backend-java"              # ver profiles/backend-java.yaml
+generated_by:
+  skill: "prd-to-spec"               # skill que gerou esta spec
+  skill_version: "1.0.0"             # registrada para o loop de aprendizado
+  generated_at: "2026-12-21T09:00:00-03:00"
+
+source:
+  prd: "prds/pix-callback-v2.md"     # PRD de origem (.md recebido pelo dev)
+  prd_hash: "sha256:0000"            # se o PRD mudar, a spec é marcada desatualizada
+
+target:
+  repo: "bia-canais"                 # repositório local do dev
+  base_branch: "main"
+  modules: ["pix-callback"]          # detecta conflito entre specs do lote
+
+scope:
+  in:
+    - "retry exponencial até 5 tentativas"
+    - "DLQ após esgotar as tentativas"
+  out:
+    - "mudança no contrato do callback"
+
+acceptance_criteria:                 # verificados critério a critério
+  - id: "AC1"                        # pelo goldfish review e pelos testes
+    text: "Callback que falha 2x e sucede na 3ª é entregue uma única vez"
+    prd_ref: "seção 3.2"             # rastreabilidade PRD -> critério -> teste
+  - id: "AC2"
+    text: "Após 5 falhas, evento vai para DLQ com alerta"
+    prd_ref: "seção 3.4"
+
+depends_on: []                       # spec_ids do lote que precisam concluir antes
+risk: "medium"                       # low | medium | high — define gates extras
+open_questions: []                   # o que o PRD não responde; a skill não chuta
+                                     # regra de negócio, o dev resolve na revisão do lote
+
+overrides:                           # opcional e raro
+  human_gate_before_pr: true
