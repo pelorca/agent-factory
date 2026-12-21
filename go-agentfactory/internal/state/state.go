@@ -165,3 +165,18 @@ func Recover(specID string) (State, bool) {
 func nowISO() string {
 	return time.Now().Format(time.RFC3339)
 }
+
+// Pause marca a spec como pausada manualmente (por card/UI ou CLI).
+func Pause(specID string) {
+	st := Read(specID)
+	TransitionTo(specID, st, StatusPaused, st.CurrentStage, "humano", "pause manual")
+}
+
+// Resume retoma uma spec pausada.
+func Resume(specID string) {
+	st := Read(specID)
+	TransitionTo(specID, st, StatusRunning, st.CurrentStage, "humano", "retomada manual")
+}
+
+// IsPaused diz se a spec está pausada.
+func IsPaused(specID string) bool { return Read(specID).Status == StatusPaused }
