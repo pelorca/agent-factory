@@ -8,6 +8,7 @@ import (
 	"runtime"
 
 	"agentfactory/internal/approval"
+	"agentfactory/internal/batch"
 	"agentfactory/internal/runner"
 	"agentfactory/internal/spec"
 	"agentfactory/internal/state"
@@ -100,6 +101,29 @@ func main() {
 		if req, err := approval.Read(os.Args[2]); err == nil && req.Decision == "" {
 			fmt.Printf("aprovação pendente: %s\n", req.Question)
 		}
+
+	case "batch":
+		if len(os.Args) < 4 || os.Args[2] != "check" {
+			fmt.Println("Uso: agentfactory batch check <diretorio-de-specs>")
+			os.Exit(1)
+		}
+		r, err := batch.Analyze(os.Args[3])
+		if err != nil {
+			fmt.Printf("❌ %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("Specs no lote: %d\nOrdem de execução: %v\n", len(r.Specs), r.Order)
+		for _, w := range r.Warnings {
+			fmt.Printf("⚠️  %s\n", w)
+		}
+		for _, p := range r.Problems {
+			fmt.Printf("❌ %s\n", p)
+		}
+		if !r.Ready() {
+			fmt.Println("Lote NÃO liberado: resolva os problemas acima.")
+			os.Exit(1)
+		}
+		fmt.Println("✅ Lote pronto para liberar a fila.")
 
 	case "multi-run":
 		runMulti()
