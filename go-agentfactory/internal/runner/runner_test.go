@@ -3,12 +3,16 @@ package runner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"agentfactory/internal/approval"
+	"agentfactory/internal/pullrequest"
 	"agentfactory/internal/spec"
 	"agentfactory/internal/state"
 )
@@ -215,5 +219,115 @@ func TestRestartDoesNotRepeatCompletedStage(t *testing.T) {
 	}
 	if calls != 2 || state.Read(s.SpecID).Status != state.StatusCompleted {
 		t.Fatalf("calls=%d", calls)
+	}
+}
+
+func TestGatesReviewApprovalAndPRShareOneRevision(t *testing.T) {
+	dir := t.TempDir()
+	chdir(t, dir)
+	repo := filepath.Join(dir, "target")
+	if err := os.Mkdir(repo, 0700); err != nil {
+		t.Fatal(err)
+	}
+	git := func(args ...string) string {
+		t.Helper()
+		c := exec.Command("git", args...)
+		c.Dir = repo
+		b, err := c.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %s %v", args, b, err)
+		}
+		return strings.TrimSpace(string(b))
+	}
+	git("init", "-b", "main")
+	git("config", "user.name", "Fixture")
+	git("config", "user.email", "fixture@example.invalid")
+	if err := os.WriteFile(filepath.Join(repo, "App.java"), []byte("base\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	git("add", ".")
+	git("commit", "-m", "base")
+	base := git("rev-parse", "HEAD")
+	s := &spec.Spec{SpecID: "pilot", Title: "Piloto", Target: spec.Target{Repo: repo, BaseBranch: "main"}, Stages: []spec.Stage{
+		{Name: "backend_impl", Harness: "claude", Model: "fixture", Next: "gates"},
+		{Name: "gates", Type: "deterministic", Commands: []string{"maven-fixture"}, Next: "goldfish_review"},
+		{Name: "goldfish_review", Harness: "claude", Model: "fixture", Verdict: "structured", Next: "pr_creation"},
+		{Name: "pr_creation"},
+	}}
+	r := New(dir, "", s)
+	r.Options.QueueMode = true
+	r.Options.LookPath = func(string) (string, error) { return "fixture", nil }
+	impl, gate, review, published := 0, 0, 0, 0
+	r.Options.RunCommand = func(ctx context.Context, name string, args []string, stdin string) (string, error) {
+		switch {
+		case strings.Contains(stdin, "Stage: backend_impl"):
+			impl++
+			if impl == 2 && !strings.Contains(stdin, "regra do Maven") {
+				t.Fatal("sem diagnóstico no retorno ao desenvolvimento")
+			}
+			return "", os.WriteFile(filepath.Join(r.Options.WorkDir, "App.java"), []byte(fmt.Sprintf("candidato-%d\n", impl)), 0600)
+		case strings.Contains(strings.Join(args, " "), "maven-fixture"):
+			if !strings.Contains(r.Options.WorkDir, "agentfactory-gates-") {
+				t.Fatal("gates sem checkout limpo dedicado")
+			}
+			if b, err := os.ReadFile(filepath.Join(r.Options.WorkDir, "App.java")); err != nil || !strings.Contains(string(b), "candidato-") {
+				t.Fatalf("candidato ausente no checkout dos gates: %q %v", b, err)
+			}
+			gate++
+			if gate == 1 {
+				return "regra do Maven", errors.New("falha esperada")
+			}
+			return "verde", nil
+		case strings.Contains(stdin, "Stage: goldfish_review"):
+			review++
+			return `{"verdict":"approved","findings":[]}`, nil
+		default:
+			t.Fatalf("comando inesperado: %s %v", name, args)
+			return "", nil
+		}
+	}
+	r.Options.PublishPR = func(ctx context.Context, req pullrequest.Request, _ pullrequest.Command) (pullrequest.Result, error) {
+		published++
+		if req.Commit == base || req.Tree == "" {
+			t.Fatalf("arg: %+v", req)
+		}
+		if published == 1 {
+			return pullrequest.Result{}, fmt.Errorf("falha transitória antes de confirmar PR")
+		}
+		return pullrequest.Result{URL: "https://github.com/example/test/pull/12", Head: req.Commit}, nil
+	}
+	if err := r.Run(); !errors.Is(err, ErrHeld) {
+		t.Fatalf("esperava gate humano: %v", err)
+	}
+	if impl != 2 || gate != 2 || review != 1 {
+		t.Fatalf("impl=%d gate=%d review=%d", impl, gate, review)
+	}
+	a, err := approval.Read(s.SpecID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(a.Evidence.Revision.Diff, "candidato-2") || a.Evidence.Revision.Head == base || a.Evidence.Review == "" {
+		t.Fatalf("evidência: %+v", a)
+	}
+	if err := approval.Decide(s.SpecID, a.ID, true, "fixture", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Run(); err == nil {
+		t.Fatal("marcou concluída apesar do PR não confirmado")
+	}
+	if st := state.Read(s.SpecID); st.Status == state.StatusCompleted || st.PRUrl != "" {
+		t.Fatalf("%+v", st)
+	}
+	// Explicit retry resumes from PR, not from implementation or review.
+	r.Options.QueueMode = false
+	if err := r.Run(); err != nil {
+		t.Fatal(err)
+	}
+	st := state.Read(s.SpecID)
+	if st.Status != state.StatusCompleted || st.PRHead != a.Evidence.Revision.Head || impl != 2 || gate != 2 || review != 1 || published != 2 {
+		t.Fatalf("estado=%+v; impl=%d gate=%d review=%d PR=%d", st, impl, gate, review, published)
+	}
+	if b, err := os.ReadFile(filepath.Join(repo, "App.java")); err != nil || string(b) != "base\n" {
+		t.Fatalf("checkout principal mudou: %q %v", b, err)
 	}
 }

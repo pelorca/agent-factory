@@ -33,13 +33,12 @@ stages:
     skill: "code_review"
     verdict: "structured"    # approved | changes_requested + achados
   - name: "pr_creation"
-    harness: "claude"
-    model: "claude/haiku-3.5"
-    skill: "pr_creation"
+    # Publicação determinística do candidato testado, com aprovação humana.
+    human_gate: true
 
 human_gates:
   after_spec_batch: true     # dev revisa o lote de specs gerado dos PRDs
-  before_pr: false           # specs risk=high forçam true
+  before_pr: true            # publicar exige aprovação da revisão exata
 
 limits:
   max_parallel_specs: 3      # local: respeitar a máquina e as cotas do dev
