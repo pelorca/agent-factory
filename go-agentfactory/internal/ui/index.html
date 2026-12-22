@@ -3,7 +3,7 @@
 <title>PandaBot</title>
 <style>
 :root{--bg:#f4f6fb;--card:#fff;--ink:#141a2e;--muted:#6b7494;--line:#e3e8f4;--brand:#2f4bff;--brand2:#7c3aed;--ok:#0a9d58;--warn:#d97706;--bad:#dc2626;--radius:18px;--shadow:0 10px 30px rgba(20,26,46,.08)}
-*{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,"Segoe UI",sans-serif;background:radial-gradient(900px 400px at 80% -10%,#dbe4ff,transparent),var(--bg);color:var(--ink)}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;font-family:Inter,system-ui,"Segoe UI",sans-serif;background:radial-gradient(900px 400px at 80% -10%,#dbe4ff,transparent),var(--bg);color:var(--ink)}
 header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:16px;padding:16px 28px;background:rgba(255,255,255,.82);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
 .logo{font-size:22px;font-weight:800}.logo span{color:var(--brand)}
 .pill{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:14px}.dot{width:9px;height:9px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 4px #0a9d5822;animation:pulse 2s infinite}
@@ -51,13 +51,14 @@ textarea{width:100%;min-height:76px;border:1px solid var(--line);border-radius:1
 pre{background:#10142a;color:#c9d4ff;border-radius:14px;padding:16px;overflow:auto;font-size:13px}
 .toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,80px);background:#141a2e;color:#fff;border-radius:14px;padding:14px 20px;box-shadow:var(--shadow);transition:.25s;z-index:20;max-width:90vw}
 .toast.show{transform:translate(-50%,0)}
+@media (max-width:620px){header{flex-wrap:wrap;gap:8px;padding:12px 14px}header button{padding:8px 10px;font-size:13px}header .spacer{flex-basis:100%;height:0}main{padding:16px 14px}.row{flex-wrap:wrap}pre{white-space:pre-wrap;overflow-wrap:anywhere}}
 </style></head><body>
 <header>
-  <div class="logo">🐼 Panda<span>Bot</span></div>
-  <div class="pill"><span class="dot"></span><span id="factoryState">Fábrica rodando em segundo plano</span></div>
+  <div class="logo">Panda<span>Bot</span></div>
+  <div class="pill"><span class="dot"></span><span id="factoryState">Carregando estado local…</span></div>
   <div class="spacer"></div>
-  <button onclick="openChat()">💬 Chat do agente</button>
-  <button onclick="toast('Fábrica pausada: nenhum stage novo inicia')">⏸ Pausar fábrica</button>
+  <button onclick="openChat()">Chat do agente</button>
+  <button onclick="reviewDraft()">Revisar rascunhos</button>
   <button class="btn-brand" onclick="pickSpecs()">＋ Enviar specs</button>
 </header>
 <main>
@@ -66,149 +67,107 @@ pre{background:#10142a;color:#c9d4ff;border-radius:14px;padding:16px;overflow:au
     <div id="dropMsg" style="margin-top:6px"></div></div>
   <h2>Fila de specs <span class="badge" id="pendingBadge" hidden></span></h2>
   <div id="queue"></div>
-  <p style="color:var(--muted);font-size:13px">Fechar esta aba não para nada: o PandaBot continua na bandeja, em segundo plano. Pause é manual, por card.</p>
+  <p style="color:var(--muted);font-size:13px">Fechar a janela não encerra o processo local. Pause é manual, por card, entre stages.</p>
 </main>
 <div id="scrim" onclick="closeModal()"></div>
 <div class="modal" id="modal" role="dialog" aria-modal="true"></div>
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status"></div>
 <script>
-const PHASES=[
- {label:'Preparação',icon:'🧭'},
- {label:'Desenvolvimento',icon:'🛠️'},
- {label:'Qualidade',icon:'✅'},
- {label:'Revisão',icon:'🔍'},
- {label:'Pull Request',icon:'🚀'},
-];
-const stagePhase={spec_refinement:0,backend_impl:1,gates:2,goldfish_review:3,review:3,pr_creation:4};
-const specs=[
- {id:'pix-callback-retry',title:'Retry com backoff no callback Pix',status:'run',stage:'backend_impl',
-  meta:'kiro/sonnet-4 · 12 min · tentativa 1/3 · módulo pix-callback',risk:'med'},
- {id:'relatorio-mensal-pdf',title:'Relatório mensal em PDF',status:'wait',stage:'goldfish_review',
-  meta:'claude/sonnet-4 · aguardando sua aprovação · módulo relatorios',risk:'low',approval:'a2'},
- {id:'etl-vendas-cnpj',title:'ETL de vendas — divergência de CNPJ',status:'pause',stage:'gates',
-  meta:'pausada por você às 09:31 · módulo etl-vendas',risk:'high',approval:'a3'},
- {id:'auth-refresh-token',title:'Refresh token com rotação',status:'done',stage:'pr_creation',
-  meta:'PR #482 aberto · gates verdes · módulo auth',risk:'med'},
-];
-const approvals=[
- {id:'a2',spec:'Relatório mensal PDF',risk:'low',q:'Layout do cabeçalho gerado com a cor corporativa. Aprova a versão atual?',
-  ev:['Diff: 2 arquivos, +96 −12','Qualidade: build ✓ · testes 54/54 ✓','Critérios: AC1 ✓ AC2 ✓']},
- {id:'a3',spec:'ETL de vendas',risk:'high',q:'12.000 registros processados; 3 com divergência de CNPJ. Prosseguir com o restante da spec?',
-  ev:['Diff: 3 arquivos, +210 −45','Qualidade: build ✓ · testes 87/90 (3 divergências)','Critérios: AC1 ✓ AC2 — aguardando você']},
-];
-const statusLabel={run:'Executando',wait:'Aguardando você',pause:'Pausada',done:'Concluída'};
-const riskLabel={low:'risco baixo',med:'risco médio',high:'risco alto'};
-function flowHTML(s){
-  const now=stagePhase[s.stage]??1;
-  return '<div class="flow">'+PHASES.map((p,i)=>{
-    const cls=s.status==='done'||i<now?'done':(i===now?'now':'');
-    const icon=cls==='done'?'✓':p.icon;
-    const st=cls==='done'?'concluída':(cls==='now'?(s.status==='pause'?'pausada aqui':'em andamento'):'aguardando');
-    return (i?`<div class="link ${i<=now||s.status==='done'?'done':''} ${i===now&&s.status==='run'?'now':''}"></div>`:'')
-      +`<div class="node ${cls}"><div class="ic">${icon}</div><b>${p.label}</b><small>${st}</small></div>`;
-  }).join('')+'</div>';
+const labels={queued:'Na fila',blocked:'Dependência falhou',running:'Executando',waiting_approval:'Aguardando aprovação',paused:'Pausada',completed:'Concluída',failed:'Falhou',recovered:'Pode retomar'};
+let lastSnapshot='';
+function el(tag,text,kind){const n=document.createElement(tag);if(text!=null)n.textContent=text;if(kind)n.className=kind;return n;}
+function button(text,onClick,kind){const b=el('button',text,kind);b.type='button';b.onclick=onClick;return b;}
+const token=new URLSearchParams(location.search).get('token')||'';
+async function api(path,options={}){
+ const r=await fetch(path,{...options,headers:{...options.headers,'X-Panda-Token':token}});
+ if(!r.ok)throw Error((await r.text()).trim());return r.json();
 }
-function renderQueue(){
-  const pending=approvals.length,b=document.getElementById('pendingBadge');
-  b.hidden=!pending;b.textContent=pending+' aguardando você';
-  document.getElementById('factoryState').textContent=
-    'Fábrica rodando em segundo plano · '+specs.filter(s=>s.status==='run').length+' executando';
-  document.getElementById('queue').innerHTML=specs.map(s=>`
-  <article class="card ${s.status==='pause'?'paused':''}">
-    <div class="row"><div><div class="title">${s.title}</div><div class="meta">${s.id} · ${s.meta}</div></div>
-      <div class="spacer"></div><span class="chip risk-${s.risk}">${riskLabel[s.risk]}</span>
-      <span class="chip ${s.status}">${statusLabel[s.status]}</span></div>
-    ${flowHTML(s)}
-    <div class="row"><div class="spacer"></div>
-      ${s.approval&&approvals.some(a=>a.id===s.approval)?`<button class="btn-brand" onclick="openApproval('${s.approval}')">Revisar aprovação</button>`:''}
-      ${s.status==='run'?`<button onclick="togglePause('${s.id}')">⏸ Pausar</button>`:''}
-      ${s.status==='pause'?`<button class="btn-brand" onclick="togglePause('${s.id}')">▶ Retomar</button>`:''}
-      <button onclick="openDetail('${s.id}')">Detalhe</button></div>
-  </article>`).join('');
+const post=(path,body)=>api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+function openPanel(title){
+ const m=document.getElementById('modal');m.replaceChildren();
+ const row=el('div',null,'row');row.append(el('h3',title,'title'),el('div',null,'spacer'),button('Fechar',closeModal));m.append(row);displayModal();return m;
 }
-function togglePause(id){
-  const s=specs.find(x=>x.id===id);
-  s.status=s.status==='run'?'pause':'run';
-  toast(s.status==='pause'?s.title+' pausada — as outras specs continuam':s.title+' retomada');
-  renderQueue();
+function displayModal(){document.getElementById('modal').classList.add('open');document.getElementById('scrim').classList.add('open');}
+function closeModal(){document.getElementById('modal').classList.remove('open');document.getElementById('scrim').classList.remove('open');}
+function showModal(html){document.getElementById('modal').innerHTML=html;displayModal();} // only static chat shell
+function decideRequest(req){
+ const panel=openPanel('Revisar '+req.spec_id); const evidence=req.evidence||{};
+ panel.append(el('p',req.question),el('p','Pedido: '+req.request_id),el('pre','HEAD: '+evidence.revision.head+'\nÁrvore: '+evidence.revision.tree+'\nSpec/perfil: '+evidence.plan_id+'\n\n'+(evidence.revision.diff||'Sem diff em relação ao HEAD.')));
+ if(evidence.gates_report){panel.append(el('p','Relatório de gates · '+evidence.gates_digest),el('pre',evidence.gates_report));}
+ if(evidence.review){panel.append(el('p','Veredito do review · '+evidence.review_digest),el('pre',evidence.review));}
+ const comment=el('textarea'); comment.placeholder='Comentário (obrigatório para rejeitar)';comment.setAttribute('aria-label','Comentário'); panel.append(comment);
+ const hint=el('p',null,'hint');const actions=el('div',null,'actions');
+ const decide=async approved=>{
+  try{await post('/api/approvals',{spec_id:req.spec_id,request_id:req.request_id,approved,comment:comment.value.trim()});closeModal();toast('Decisão registrada para a revisão mostrada.');await refresh();}
+  catch(err){hint.textContent=err.message;}
+ };
+ actions.append(button('Rejeitar',()=>decide(false),'btn-reject'),button('Aprovar',()=>decide(true),'btn-approve'));panel.append(hint,actions);
 }
-function openApproval(id){
-  const a=approvals.find(x=>x.id===id);if(!a)return;
-  showModal(`
-    <div class="row"><div class="title" style="font-size:19px">${a.spec}</div><div class="spacer"></div>
-      <span class="chip risk-${a.risk}">${riskLabel[a.risk]}</span><button onclick="closeModal()">✕</button></div>
-    <p>${a.q}</p>
-    <div class="evidence"><b>Evidência</b><ul>${a.ev.map(e=>`<li>${e}</li>`).join('')}</ul></div>
-    <textarea id="c-${a.id}" placeholder="Comentário / instrução para o harness (obrigatório para rejeitar)"></textarea>
-    <div class="hint" id="h-${a.id}"></div>
-    <div class="actions"><button class="btn-reject" onclick="decide('${a.id}',false)">Rejeitar</button>
-      <button class="btn-approve" onclick="decide('${a.id}',true)">Aprovar</button></div>`);
-}
-function decide(id,ok){
-  const c=document.getElementById('c-'+id).value.trim();
-  if(!ok&&!c){document.getElementById('h-'+id).textContent='Rejeição exige comentário — ele volta como instrução para o harness.';return;}
-  const a=approvals.find(x=>x.id===id);
-  approvals.splice(approvals.indexOf(a),1);
-  const s=specs.find(x=>x.approval===id);
-  if(s){
-    if(ok){s.status='run';s.stage='pr_creation';s.meta='aprovada por você · abrindo o Pull Request';}
-    else{s.status='run';s.stage='backend_impl';s.meta='rejeitada com comentário · harness corrigindo';}
-    delete s.approval;
+async function refresh(){
+ try{
+  const [states,jobs,requests]=await Promise.all(['/api/specs','/api/queue','/api/approvals'].map(p=>api(p)));
+  const snapshot=JSON.stringify([states,jobs,requests]);if(snapshot===lastSnapshot)return;lastSnapshot=snapshot;
+  const container=document.getElementById('queue');container.replaceChildren();
+  const byID=new Map((states||[]).map(x=>[x.current_spec,x]));
+  const list=[...(jobs||[]),...(states||[]).filter(x=>!(jobs||[]).some(j=>j.id===x.current_spec)).map(x=>({id:x.current_spec,title:x.current_spec,status:x.status}))];
+  const approvals=requests||[];
+  const badge=document.getElementById('pendingBadge');badge.hidden=!approvals.length;badge.textContent=approvals.length+' aguardando você';
+  document.getElementById('factoryState').textContent=list.filter(j=>j.status==='running').length+' em execução';
+  if(!list.length)container.append(el('p','Nenhuma spec na fila. Envie YAML para revisar um lote.','meta'));
+  for(const job of list){
+   const st=byID.get(job.id);const req=approvals.find(x=>x.spec_id===job.id);const card=el('article',null,'card');const row=el('div',null,'row');
+   row.append(el('div',job.title,'title'),el('div',null,'spacer'),el('span',labels[job.status]||job.status,'chip'));
+   card.append(row,el('p',st?.current_stage?'Stage atual: '+st.current_stage:job.id,'meta'));
+   if(st?.last_completed)card.append(el('p','Último stage concluído: '+st.last_completed,'meta'));
+   if(job.depends_on?.length)card.append(el('p','Depende de: '+job.depends_on.join(', '),'meta'));
+   if(st?.error)card.append(el('p',st.error,'hint'));
+   if(st?.pr_url){try{const u=new URL(st.pr_url);if(u.protocol==='https:'&&u.hostname==='github.com'){const a=el('a','Abrir PR confirmado');a.href=u.href;a.rel='noopener noreferrer';a.target='_blank';card.append(a);}}catch{}}
+   const actions=el('div',null,'actions');
+   if(req)actions.append(button('Revisar aprovação',()=>decideRequest(req),'btn-brand'));
+   if(['running','waiting_approval','paused'].includes(job.status)){
+    actions.append(button(job.status==='paused'?'Retomar':'Pausar',async()=>{
+     try{await post('/api/specs/'+encodeURIComponent(job.id)+'/'+(job.status==='paused'?'resume':'pause'),{});await refresh();}catch(err){toast(err.message);}
+    }));
+   }
+   card.append(actions);container.append(card);
   }
-  closeModal();renderQueue();
-  toast(ok?`Aprovado: ${a.spec} — fábrica segue em segundo plano`:`Rejeitado: ${a.spec} — comentário enviado ao harness`);
+ }catch(err){lastSnapshot='';document.getElementById('factoryState').textContent='Estado indisponível: '+err.message;document.getElementById('queue').replaceChildren();}
 }
-function openDetail(id){
-  const s=specs.find(x=>x.id===id);
-  showModal(`
-    <div class="row"><div class="title" style="font-size:19px">${s.title}</div><div class="spacer"></div>
-      <button onclick="closeModal()">✕</button></div>
-    <p class="meta">${s.id} · ${statusLabel[s.status]}</p>${flowHTML(s)}
-    <div class="evidence"><b>Critérios de aceite</b><ul>
-      <li>AC1 ✓ coberto por teste</li><li>AC2 ✓ coberto por teste</li><li>AC3 — aguardando aprovação</li></ul></div>
-    <b>Log ao vivo</b>
-    <pre>09:41:02 fase iniciada
-09:41:18 lendo spec e base de conhecimento
-09:42:03 qualidade: build ✓ testes ✓ ArchUnit ✓
-09:42:40 aguardando próximo passo…</pre>`);
-}
-function showModal(html){
-  const m=document.getElementById('modal');m.innerHTML=html;
-  m.classList.add('open');document.getElementById('scrim').classList.add('open');
-}
-function closeModal(){
-  document.getElementById('modal').classList.remove('open');
-  document.getElementById('scrim').classList.remove('open');
-}
-document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal();});
-const drop=document.getElementById('drop');
 function pickSpecs(){document.getElementById('filePicker').click();}
-document.getElementById('filePicker').addEventListener('change',e=>{
-  const files=[...e.target.files].filter(f=>/\.ya?ml$/i.test(f.name));
-  document.getElementById('dropMsg').textContent=files.length
-    ?files.length+' spec(s) selecionada(s): '+files.map(f=>f.name).join(', ')+' — revise o lote para liberar a fila…'
-    :'Só specs .yaml entram aqui.';
-  if(files.length)toast(files.length+' spec(s) recebida(s) — revisão do lote em preparação');
-  e.target.value='';
-});
-['dragover','dragenter'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('drag');}));
-['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('drag');}));
-drop.addEventListener('drop',e=>{
-  const files=[...e.dataTransfer.files].filter(f=>/\.ya?ml$/i.test(f.name));
-  document.getElementById('dropMsg').textContent=files.length
-    ?files.length+' spec(s) recebida(s) — revise o lote para liberar a fila…'
-    :'Só specs .yaml entram aqui.';
-});
-let toastTimer;
-function toast(msg){
-  const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');
-  clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),3400);
+async function reviewDraft(){
+ try{
+  const draft=await api('/api/draft');const panel=openPanel('Revisar lote');
+  if(!(draft.specs||[]).length)panel.append(el('p','Nenhum rascunho válido para mostrar.'));
+  for(const problem of draft.problems||[])panel.append(el('p',problem,'hint'));
+  for(const warn of draft.warnings||[])panel.append(el('p',warn,'meta'));
+  for(const s of draft.specs||[]){const details=el('details');details.append(el('summary',s.title+' · '+s.id),el('pre',s.yaml));panel.append(details);}
+  if(draft.id){
+   panel.append(el('p','A execução segue a ordem exibida. As specs enviadas não serão iniciadas até você liberar este lote.'));
+   panel.append(button('Liberar este lote',async()=>{
+    try{await post('/api/queue',{id:draft.id});closeModal();toast('Lote enfileirado.');await refresh();}catch(err){toast(err.message);}
+   },'btn-brand'));
+  }
+ }catch(err){toast(err.message);}
 }
+async function upload(files){
+ if(!files.length)return;
+ const data=new FormData();for(const f of files)data.append('specs',f);
+ try{await api('/api/upload',{method:'POST',body:data});await reviewDraft();}catch(err){toast(err.message);}
+}
+const drop=document.getElementById('drop');
+document.getElementById('filePicker').addEventListener('change',e=>{upload([...e.target.files]);e.target.value='';});
+for(const ev of ['dragover','dragenter'])drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('drag');});
+for(const ev of ['dragleave','drop'])drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('drag');});
+drop.addEventListener('drop',e=>upload([...e.dataTransfer.files]));
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal();});
+let toastTimer;
+function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),4000);}
+refresh();setInterval(refresh,1500);
 
 let chatAgent='claude',chatSource=null;
 function openChat(){
   showModal(`
-    <div class="row"><div class="title" style="font-size:19px">💬 Chat do agente (ACP)</div><div class="spacer"></div>
+    <div class="row"><div class="title" style="font-size:19px">Chat do agente (ACP)</div><div class="spacer"></div>
       <select id="chatAgent" onchange="chatAgent=this.value" style="font:inherit;padding:8px;border-radius:10px;border:1px solid var(--line)">
         <option value="claude">Claude (via adaptador ACP)</option>
         <option value="copilot">Copilot (ACP nativo)</option>
@@ -243,11 +202,8 @@ function onChatEvent(ev){
     else if(u.sessionUpdate==='tool_call')chatAppend('\n🔧 '+(u.title||u.kind||'ferramenta')+'…');
   }else if(ev.kind==='permission'){
     const title=(ev.toolCall&&ev.toolCall.title)||'O agente pede permissão';
-    showModal(`
-      <div class="title" style="font-size:19px">Permissão do agente</div>
-      <p>${title}</p>
-      <div class="actions"><button class="btn-reject" onclick="decidePerm('${ev.permId}','reject_once')">Rejeitar</button>
-      <button class="btn-approve" onclick="decidePerm('${ev.permId}','allow_once')">Permitir</button></div>`);
+    const panel=openPanel('Permissão do agente');panel.append(el('p',title));
+    for(const option of ev.options||[]){panel.append(button(option.name,()=>decidePerm(ev.permId,option.optionId)));}
   }
 }
 async function decidePerm(permId,optionId){
@@ -256,5 +212,4 @@ async function decidePerm(permId,optionId){
     body:JSON.stringify({agent:chatAgent,permId,optionId})});
   closeModal();toast(optionId==='allow_once'?'Permissão concedida ao agente':'Permissão negada');
 }
-renderQueue();
 </script></body></html>

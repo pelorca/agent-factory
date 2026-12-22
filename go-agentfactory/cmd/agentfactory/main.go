@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -13,6 +14,7 @@ import (
 	"agentfactory/internal/harness"
 	"agentfactory/internal/learning"
 	"agentfactory/internal/metrics"
+	"agentfactory/internal/queue"
 	"agentfactory/internal/runner"
 	"agentfactory/internal/spec"
 	"agentfactory/internal/state"
@@ -82,12 +84,12 @@ func main() {
 		fmt.Printf("✅ Spec válida: %s (%s)\n", s.SpecID, s.Title)
 
 	case "approve", "reject":
-		if len(os.Args) < 3 {
-			fmt.Printf("Uso: agentfactory %s <spec_id> [--comment texto]\n", os.Args[1])
+		if len(os.Args) < 4 {
+			fmt.Printf("Uso: agentfactory %s <spec_id> <request_id> [--comment texto]\n", os.Args[1])
 			os.Exit(1)
 		}
 		comment := ""
-		for i := 3; i+1 < len(os.Args); i++ {
+		for i := 4; i+1 < len(os.Args); i++ {
 			if os.Args[i] == "--comment" {
 				comment = os.Args[i+1]
 			}
@@ -96,7 +98,7 @@ func main() {
 		if by == "" {
 			by = os.Getenv("USERNAME")
 		}
-		if err := approval.Decide(os.Args[2], os.Args[1] == "approve", by, comment); err != nil {
+		if err := approval.Decide(os.Args[2], os.Args[3], os.Args[1] == "approve", by, comment); err != nil {
 			fmt.Printf("❌ %v\n", err)
 			os.Exit(1)
 		}
@@ -111,7 +113,7 @@ func main() {
 		fmt.Printf("spec: %s\nstatus: %s\nstage: %s\núltimo concluído: %s\natualizado: %s\n",
 			st.CurrentSpec, st.Status, st.CurrentStage, st.LastCompleted, st.UpdatedAt)
 		if req, err := approval.Read(os.Args[2]); err == nil && req.Decision == "" {
-			fmt.Printf("aprovação pendente: %s\n", req.Question)
+			fmt.Printf("aprovação pendente: %s\npedido: %s\nHEAD: %s\nárvore: %s\n%s\n%s\n", req.Question, req.ID, req.Evidence.Revision.Head, req.Evidence.Revision.Tree, req.Evidence.Revision.Diff, req.Evidence.Report)
 		}
 
 	case "batch":
@@ -135,7 +137,21 @@ func main() {
 			fmt.Println("Lote NÃO liberado: resolva os problemas acima.")
 			os.Exit(1)
 		}
-		fmt.Println("✅ Lote pronto para liberar a fila.")
+		draft, err := queue.Review(os.Args[3])
+		if err != nil {
+			fmt.Println(err)
+			os.Exit(1)
+		}
+		if draft.ID == "" {
+			for _, p := range draft.Problems {
+				fmt.Println(p)
+			}
+			os.Exit(1)
+		}
+		fmt.Printf("✅ Lote pronto para revisão: %s\n", draft.ID)
+		for _, s := range draft.Specs {
+			fmt.Printf("\n--- %s ---\n%s\n", s.ID, s.YAML)
+		}
 
 	case "doctor":
 		fmt.Println("Harnesses:")
@@ -243,7 +259,15 @@ func main() {
 		}
 
 	case "multi-run":
-		runMulti()
+		if len(os.Args) != 4 {
+			fmt.Println("Uso: agentfactory multi-run <diretório> <id-do-lote-revisado>\nPara obter o ID e revisar o lote: agentfactory batch check <diretório>")
+			os.Exit(1)
+		}
+		if err := queue.Enqueue(os.Args[2], os.Args[3]); err != nil {
+			fmt.Println(err)
+			os.Exit(1)
+		}
+		queue.Start(context.Background(), func(err error) { fmt.Fprintln(os.Stderr, err) })
 
 	case "test":
 		runTest()
@@ -252,59 +276,6 @@ func main() {
 		fmt.Printf("Comando desconhecido: %s\n", comando)
 		os.Exit(1)
 	}
-}
-
-func runMulti() {
-	fmt.Println("[multi-run] Iniciando execução de múltiplas specs...")
-
-	pendingDir := filepath.Join("specs", "pending")
-	files, err := os.ReadDir(pendingDir)
-	if err != nil {
-		fmt.Printf("[multi-run] ERRO ao ler specs/pending/: %v\n", err)
-		os.Exit(1)
-	}
-
-	var specs []string
-	for _, f := range files {
-		if !f.IsDir() && filepath.Ext(f.Name()) == ".yaml" {
-			specs = append(specs, filepath.Join(pendingDir, f.Name()))
-		}
-	}
-
-	if len(specs) == 0 {
-		fmt.Println("[multi-run] Nenhuma spec pendente encontrada.")
-		return
-	}
-
-	fmt.Printf("[multi-run] Encontradas %d specs pendentes.\n", len(specs))
-
-	var results = make(chan string, len(specs))
-	var active = make(chan struct{}, 5) // máximo 5 execuções concorrentes
-
-	for _, specFile := range specs {
-		active <- struct{}{}
-		go func(sf string) {
-			defer func() { <-active }()
-			s, err := spec.Parse(sf)
-			if err != nil {
-				results <- fmt.Sprintf("❌ %s: erro ao parsear: %v", filepath.Base(sf), err)
-				return
-			}
-			r := runner.New(".", "", s)
-			if err := r.Run(); err != nil {
-				results <- fmt.Sprintf("❌ %s: erro no pipeline: %v", filepath.Base(sf), err)
-				return
-			}
-			results <- fmt.Sprintf("✅ %s: concluído com sucesso", filepath.Base(sf))
-		}(specFile)
-	}
-
-	for i := 0; i < len(specs); i++ {
-		result := <-results
-		fmt.Println(result)
-	}
-
-	fmt.Println("[multi-run] Todas as specs foram processadas.")
 }
 
 func runTest() {

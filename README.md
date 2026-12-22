@@ -30,18 +30,26 @@ PRDs (.md) ──skill──▶ specs YAML ──dev revisa o lote──▶ fila
 ## Uso rápido
 
 ```bash
-cd go-agentfactory && go build -o agentfactory ./cmd/agentfactory
+go -C go-agentfactory build -o ../agentfactory ./cmd/agentfactory
 
-./agentfactory doctor                          # CLIs instaladas?
-./agentfactory validate ../specs/template.yaml # spec válida?
-./agentfactory batch check ../specs/pending    # lote pronto? (DAG, conflitos)
-./agentfactory run ../specs/pending/minha-spec.yaml
-./agentfactory status minha-spec               # onde parou?
-./agentfactory approve minha-spec              # gate humano
-./agentfactory ui                              # PandaBot no navegador
-./agentfactory metrics                         # como a fábrica está indo
-./agentfactory learn report minha-spec         # propostas de aprendizado
+./agentfactory doctor                       # CLIs instaladas?
+./agentfactory validate specs/template.yaml # schema da spec
+./agentfactory batch check specs/inbox       # revisa YAML, DAG e ID do lote
+./agentfactory multi-run specs/inbox <id>    # libera o lote revisado e inicia o worker local
+./agentfactory status minha-spec            # checkpoint e pedido de aprovação
+./agentfactory approve minha-spec <request_id>
+./agentfactory ui                           # PandaBot e worker no processo local
+./agentfactory metrics
+./agentfactory learn report minha-spec
 ```
+
+Carregue a UI a partir da raiz local que contém `profiles/` e `specs/`. Use
+`AGENTFACTORY_STATE_DIR` com um caminho absoluto se CLI e bandeja não herdarem a
+mesma raiz. Enviar YAML cria rascunhos, não dispara execução. Ao liberar o lote,
+a fábrica guarda uma cópia do YAML; o DAG respeita o estado de cada dependência.
+O pause vale no limite de stages. Fechar a janela não para o worker; encerrá-lo
+preserva o checkpoint. Aprovações são específicas do pedido, da árvore Git, do
+plano e da evidência exibida. Os mocks ficam em `docs/design/`, fora da UI real.
 
 ## Documentação
 

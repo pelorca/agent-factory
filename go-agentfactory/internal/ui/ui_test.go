@@ -1,11 +1,13 @@
 package ui
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"agentfactory/internal/approval"
 	"agentfactory/internal/state"
 )
 
@@ -29,5 +31,28 @@ func TestUIExigeTokenEPauseFunciona(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "/?token="+s.Token, nil))
 	if !strings.Contains(rec.Body.String(), "Panda") {
 		t.Fatal("UI embutida não serviu")
+	}
+}
+
+func TestApprovalRequiresDisplayedRequestID(t *testing.T) {
+	t.Setenv("AGENTFACTORY_STATE_DIR", t.TempDir())
+	s := New(t.TempDir())
+	h := s.Handler()
+	req, err := approval.Ensure("feature-x", "pr_creation", "aprovar?", approval.Evidence{PlanID: "test-plan"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	act := func(id string) int {
+		rec := httptest.NewRecorder()
+		r := httptest.NewRequest("POST", "/api/approvals", strings.NewReader(fmt.Sprintf(`{"spec_id":"feature-x","request_id":%q,"approved":true}`, id)))
+		r.Header.Set("X-Panda-Token", s.Token)
+		h.ServeHTTP(rec, r)
+		return rec.Code
+	}
+	if act("stale") == http.StatusOK {
+		t.Fatal("aprovação antiga aceita")
+	}
+	if act(req.ID) != http.StatusOK {
+		t.Fatal("aprovação do pedido exibido rejeitada")
 	}
 }

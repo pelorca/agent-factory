@@ -19,18 +19,22 @@ import (
 type Report struct {
 	Order     []string // spec_ids em ordem de execução (DAG)
 	Specs     map[string]*spec.Spec
+	Sources   map[string][]byte   `json:"-"`
 	Problems  []string            // bloqueiam a liberação
 	Warnings  []string            // dev decide
 	Conflicts map[string][]string // módulo -> specs que o tocam
 }
 
 // Analyze lê todos os .yaml de dir e analisa o lote.
-func Analyze(dir string) (*Report, error) {
+func Analyze(dir string) (*Report, error) { return AnalyzeWithFilter(dir, nil) }
+
+// AnalyzeWithFilter excludes exact snapshots already approved and enqueued.
+func AnalyzeWithFilter(dir string, exclude func(string, []byte) bool) (*Report, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
 	}
-	r := &Report{Specs: map[string]*spec.Spec{}, Conflicts: map[string][]string{}}
+	r := &Report{Specs: map[string]*spec.Spec{}, Sources: map[string][]byte{}, Conflicts: map[string][]string{}}
 	for _, e := range entries {
 		if e.IsDir() || !(strings.HasSuffix(e.Name(), ".yaml") || strings.HasSuffix(e.Name(), ".yml")) {
 			continue
@@ -38,9 +42,17 @@ func Analyze(dir string) (*Report, error) {
 		if e.Name() == "template.yaml" {
 			continue
 		}
-		s, err := spec.Parse(filepath.Join(dir, e.Name()))
+		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
 		if err != nil {
 			r.Problems = append(r.Problems, fmt.Sprintf("%s: %v", e.Name(), err))
+			continue
+		}
+		s, err := spec.ParseBytes(b)
+		if err != nil {
+			r.Problems = append(r.Problems, fmt.Sprintf("%s: %v", e.Name(), err))
+			continue
+		}
+		if exclude != nil && exclude(s.SpecID, b) {
 			continue
 		}
 		if _, dup := r.Specs[s.SpecID]; dup {
@@ -48,6 +60,7 @@ func Analyze(dir string) (*Report, error) {
 			continue
 		}
 		r.Specs[s.SpecID] = s
+		r.Sources[s.SpecID] = b
 		for _, q := range s.OpenQuestions {
 			r.Warnings = append(r.Warnings, fmt.Sprintf("%s: open_question: %s", s.SpecID, q))
 		}

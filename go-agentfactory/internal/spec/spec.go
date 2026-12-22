@@ -128,6 +128,8 @@ type Stage struct {
 var knownHarnesses = map[string]bool{"kiro": true, "copilot": true, "claude": true}
 var specIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
+func ValidID(id string) bool { return specIDPattern.MatchString(id) }
+
 // Parse lê e valida um arquivo YAML de spec.
 func Parse(path string) (*Spec, error) {
 	data, err := os.ReadFile(path)
