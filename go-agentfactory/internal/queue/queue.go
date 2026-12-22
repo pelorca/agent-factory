@@ -36,10 +36,11 @@ type DraftSpec struct {
 }
 
 type Job struct {
-	ID      string   `json:"id"`
-	Title   string   `json:"title"`
-	Depends []string `json:"depends_on,omitempty"`
-	YAML    []byte   `json:"yaml"`
+	ID         string   `json:"id"`
+	Title      string   `json:"title"`
+	Depends    []string `json:"depends_on,omitempty"`
+	YAML       []byte   `json:"yaml"`
+	EnqueuedAt string   `json:"enqueued_at,omitempty"`
 }
 
 type JobView struct {
@@ -49,6 +50,7 @@ type JobView struct {
 	Status     string   `json:"status"`
 	StageOrder []string `json:"stage_order,omitempty"`
 	Position   int      `json:"position,omitempty"`
+	EnqueuedAt string   `json:"enqueued_at,omitempty"`
 }
 
 func path() string { return filepath.Join(state.Root(), "queue.json") }
@@ -120,7 +122,7 @@ func Views() ([]JobView, error) {
 	position := 0
 	for _, job := range jobs {
 		st := state.Read(job.ID)
-		row := JobView{ID: job.ID, Title: job.Title, Depends: job.Depends, Status: st.Status, StageOrder: st.StageOrder}
+		row := JobView{ID: job.ID, Title: job.Title, Depends: job.Depends, Status: st.Status, StageOrder: st.StageOrder, EnqueuedAt: job.EnqueuedAt}
 		if row.Status == "" {
 			row.Status = "queued"
 			for _, id := range job.Depends {
@@ -165,11 +167,12 @@ func Enqueue(dir, approvedID string) error {
 	for _, j := range jobs {
 		seen[j.ID] = true
 	}
+	enqueuedAt := time.Now().UTC().Format(time.RFC3339Nano)
 	for _, s := range draft.Specs {
 		if seen[s.ID] || state.Read(s.ID).CurrentSpec != "" {
 			return fmt.Errorf("spec_id %s já usado; não substituí o lote anterior", s.ID)
 		}
-		jobs = append(jobs, Job{ID: s.ID, Title: s.Title, Depends: s.Depends, YAML: []byte(s.YAML)})
+		jobs = append(jobs, Job{ID: s.ID, Title: s.Title, Depends: s.Depends, YAML: []byte(s.YAML), EnqueuedAt: enqueuedAt})
 	}
 	return state.StoreJSON(path(), jobs)
 }
