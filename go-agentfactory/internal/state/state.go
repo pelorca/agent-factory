@@ -6,15 +6,11 @@
 package state
 
 import (
-	"encoding/json"
-	"os"
+	"fmt"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 )
-
-var mu sync.Mutex
 
 // Status possíveis de uma spec.
 const (
@@ -37,31 +33,32 @@ type Transition struct {
 
 // State representa o estado atual de execução de uma spec.
 type State struct {
-	CurrentSpec   string       `json:"current_spec"`
-	Status        string       `json:"status"`
-	CurrentStage  string       `json:"current_stage"`
-	LastCompleted string       `json:"last_completed"`
-	Next          string       `json:"next"`
-	Error         string       `json:"error"`
-	FailedStage   string       `json:"failed_stage"`
-	FailedAt      string       `json:"failed_at"`
-	StartedAt     string       `json:"started_at"`
-	UpdatedAt     string       `json:"updated_at"`
-	RetryCount    int          `json:"retry_count"`
-	PRUrl         string       `json:"pr_url"`
-	CompletedAt   string       `json:"completed_at"`
-	RecoveredAt   string       `json:"recovered_at"`
-	History       []Transition `json:"history,omitempty"`
+	CurrentSpec   string         `json:"current_spec"`
+	Status        string         `json:"status"`
+	CurrentStage  string         `json:"current_stage"`
+	LastCompleted string         `json:"last_completed"`
+	Next          string         `json:"next"`
+	Error         string         `json:"error"`
+	FailedStage   string         `json:"failed_stage"`
+	FailedAt      string         `json:"failed_at"`
+	StartedAt     string         `json:"started_at"`
+	UpdatedAt     string         `json:"updated_at"`
+	RetryCount    int            `json:"retry_count"`
+	PRUrl         string         `json:"pr_url"`
+	CompletedAt   string         `json:"completed_at"`
+	RecoveredAt   string         `json:"recovered_at"`
+	History       []Transition   `json:"history,omitempty"`
+	PlanID        string         `json:"plan_id,omitempty"`
+	Attempts      map[string]int `json:"attempts,omitempty"`
+	Feedback      string         `json:"feedback,omitempty"`
+	PausedFrom    string         `json:"paused_from,omitempty"`
+	PRHead        string         `json:"pr_head,omitempty"`
 }
 
 // Dir retorna o diretório de estado da spec.
 // AGENTFACTORY_STATE_DIR sobrescreve a raiz (testes/uso avançado).
 func Dir(specID string) string {
-	root := os.Getenv("AGENTFACTORY_STATE_DIR")
-	if root == "" {
-		root = filepath.Join("specs", "state")
-	}
-	return filepath.Join(root, sanitize(specID))
+	return filepath.Join(Root(), sanitize(specID))
 }
 
 // Path retorna o caminho do arquivo de estado da spec.
@@ -73,55 +70,25 @@ func sanitize(id string) string {
 	id = filepath.Base(strings.TrimSpace(id))
 	id = strings.TrimSuffix(id, ".yaml")
 	id = strings.TrimSuffix(id, ".yml")
-	if id == "" || id == "." {
+	if id == "" || id == "." || id == ".." {
 		return "spec"
 	}
 	return id
 }
 
 // Read lê o estado da spec; inexistente retorna estado vazio.
-func Read(specID string) State {
-	var s State
-	data, err := os.ReadFile(Path(specID))
-	if err != nil {
-		return s
-	}
-	_ = json.Unmarshal(data, &s)
-	return s
+func Read(specID string) State { st, _ := Load(specID); return st }
+
+func Write(specID string, s State) error {
+	return Update(specID, func(st *State) error { *st = s; return nil })
 }
 
-// Write grava o estado atomicamente (temporário no mesmo diretório + rename),
-// atualizando UpdatedAt. Funciona em macOS e Windows.
-func Write(specID string, s State) error {
-	mu.Lock()
-	defer mu.Unlock()
+func write(specID string, s State) error {
 	s.UpdatedAt = nowISO()
 	if s.CurrentSpec == "" {
 		s.CurrentSpec = sanitize(specID)
 	}
-	data, err := json.MarshalIndent(s, "", "  ")
-	if err != nil {
-		return err
-	}
-	dir := Dir(specID)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, "state-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	if _, err := tmp.Write(append(data, '\n')); err != nil {
-		tmp.Close()
-		os.Remove(tmpName)
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		os.Remove(tmpName)
-		return err
-	}
-	return os.Rename(tmpName, Path(specID))
+	return StoreJSON(Path(specID), s)
 }
 
 // New cria o estado inicial de uma execução.
@@ -167,16 +134,31 @@ func nowISO() string {
 }
 
 // Pause marca a spec como pausada manualmente (por card/UI ou CLI).
-func Pause(specID string) {
-	st := Read(specID)
-	TransitionTo(specID, st, StatusPaused, st.CurrentStage, "humano", "pause manual")
+func Pause(specID string) error {
+	return Update(specID, func(st *State) error {
+		if st.Status != StatusRunning && st.Status != StatusWaiting && st.Status != StatusRecovered {
+			return fmt.Errorf("spec %s não pode ser pausada em %q", specID, st.Status)
+		}
+		st.PausedFrom = st.Status
+		st.Status = StatusPaused
+		st.History = append(st.History, Transition{At: nowISO(), Status: st.Status, Stage: st.CurrentStage, Actor: "humano", Note: "pause solicitado; o stage atual pode terminar"})
+		return nil
+	})
 }
 
-// Resume retoma uma spec pausada.
-func Resume(specID string) {
-	st := Read(specID)
-	TransitionTo(specID, st, StatusRunning, st.CurrentStage, "humano", "retomada manual")
+func Resume(specID string) error {
+	return Update(specID, func(st *State) error {
+		if st.Status != StatusPaused {
+			return fmt.Errorf("spec %s não está pausada", specID)
+		}
+		st.Status = st.PausedFrom
+		if st.Status == "" {
+			st.Status = StatusRunning
+		}
+		st.PausedFrom = ""
+		st.History = append(st.History, Transition{At: nowISO(), Status: st.Status, Stage: st.CurrentStage, Actor: "humano", Note: "retomada manual"})
+		return nil
+	})
 }
 
-// IsPaused diz se a spec está pausada.
 func IsPaused(specID string) bool { return Read(specID).Status == StatusPaused }

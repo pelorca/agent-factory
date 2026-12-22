@@ -1,127 +1,147 @@
-// Package approval implementa o gate humano real.
-//
-// Quando o pipeline chega num gate, o runner registra o pedido e espera
-// a decisão — que pode vir do CLI hoje e da UI do PandaBot amanhã, pelo
-// mesmo arquivo: specs/state/<spec_id>/approval.json. Toda decisão fica
-// registrada com quem, quando e comentário.
+// Package approval persists revision-bound human gate requests and decisions.
 package approval
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"agentfactory/internal/state"
+	"agentfactory/internal/workspace"
 )
 
-// Request é o pedido de aprovação pendente.
+type Evidence struct {
+	PlanID             string             `json:"plan_id"`
+	Revision           workspace.Revision `json:"revision"`
+	Report             string             `json:"gates_report,omitempty"`
+	ReportDigest       string             `json:"gates_digest,omitempty"`
+	ReviewDigest       string             `json:"review_digest,omitempty"`
+	PredecessorAttempt int                `json:"predecessor_attempt,omitempty"`
+}
+
 type Request struct {
-	SpecID    string `json:"spec_id"`
-	Stage     string `json:"stage"`
-	Question  string `json:"question"`
-	AskedAt   string `json:"asked_at"`
-	Decision  string `json:"decision,omitempty"` // approved | rejected
-	DecidedBy string `json:"decided_by,omitempty"`
-	DecidedAt string `json:"decided_at,omitempty"`
-	Comment   string `json:"comment,omitempty"`
+	ID        string   `json:"request_id"`
+	SpecID    string   `json:"spec_id"`
+	Stage     string   `json:"stage"`
+	Question  string   `json:"question"`
+	Evidence  Evidence `json:"evidence"`
+	AskedAt   string   `json:"asked_at"`
+	Decision  string   `json:"decision,omitempty"`
+	DecidedBy string   `json:"decided_by,omitempty"`
+	DecidedAt string   `json:"decided_at,omitempty"`
+	Comment   string   `json:"comment,omitempty"`
 }
 
-func Path(specID string) string {
-	return filepath.Join(state.Dir(specID), "approval.json")
-}
+func Path(id string) string { return filepath.Join(state.Dir(id), "approval.json") }
 
-// Ask registra o pedido (sem decisão) e marca a spec waiting_approval.
-func Ask(specID, stage, question string) error {
-	req := Request{SpecID: specID, Stage: stage, Question: question,
-		AskedAt: time.Now().Format(time.RFC3339)}
-	if err := write(req); err != nil {
-		return err
+// Ensure keeps a request, including its decision, only for the same artifact.
+// A failed/reworked attempt must explicitly retire its request.
+func Ensure(id, stage, question string, evidence Evidence) (Request, error) {
+	release, err := state.Lease(filepath.Join(state.Dir(id), "approval.lock"))
+	if err != nil {
+		return Request{}, err
 	}
-	st := state.Read(specID)
-	state.TransitionTo(specID, st, state.StatusWaiting, stage, "sistema", question)
-	return nil
+	defer release()
+	old, err := Read(id)
+	if err == nil && old.ID != "" && old.Stage == stage && old.Evidence == evidence {
+		return old, nil
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return Request{}, err
+	}
+	var nonce [16]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return Request{}, err
+	}
+	req := Request{ID: hex.EncodeToString(nonce[:]), SpecID: id, Stage: stage, Question: question, Evidence: evidence, AskedAt: time.Now().Format(time.RFC3339Nano)}
+	return req, state.StoreJSON(Path(id), req)
 }
 
-// Decide registra a decisão do humano. Rejeição exige comentário.
-func Decide(specID string, approved bool, by, comment string) error {
-	req, err := Read(specID)
+func Decide(id, requestID string, approved bool, by, comment string) error {
+	release, err := state.Lease(filepath.Join(state.Dir(id), "approval.lock"))
 	if err != nil {
 		return err
+	}
+	defer release()
+	req, err := Read(id)
+	if err != nil {
+		return err
+	}
+	if requestID == "" || req.ID != requestID {
+		return fmt.Errorf("pedido de aprovação desatualizado; atualize os dados antes de decidir")
 	}
 	if req.Decision != "" {
-		return fmt.Errorf("spec %s já foi decidida (%s)", specID, req.Decision)
+		return fmt.Errorf("pedido já decidido (%s)", req.Decision)
 	}
-	if !approved && comment == "" {
-		return fmt.Errorf("rejeição exige comentário (ele volta como instrução)")
-	}
-	if approved {
-		req.Decision = "approved"
-	} else {
+	req.Decision = "approved"
+	if !approved {
+		if strings.TrimSpace(comment) == "" {
+			return fmt.Errorf("rejeição exige comentário")
+		}
 		req.Decision = "rejected"
 	}
+	req.DecidedAt = time.Now().Format(time.RFC3339Nano)
 	req.DecidedBy = by
-	req.DecidedAt = time.Now().Format(time.RFC3339)
 	req.Comment = comment
-	if err := write(req); err != nil {
+	if err := state.StoreJSON(filepath.Join(state.Dir(id), "decisions", req.ID+".json"), req); err != nil {
 		return err
 	}
-	st := state.Read(specID)
-	status := state.StatusRunning
-	if !approved {
-		status = state.StatusPaused
-	}
-	state.TransitionTo(specID, st, status, req.Stage, "humano",
-		req.Decision+": "+comment)
-	return nil
+	return state.StoreJSON(Path(id), req)
 }
 
-// Read lê o pedido atual.
-func Read(specID string) (Request, error) {
-	var req Request
-	data, err := os.ReadFile(Path(specID))
+func Retire(id, requestID string) error {
+	release, err := state.Lease(filepath.Join(state.Dir(id), "approval.lock"))
 	if err != nil {
-		return req, fmt.Errorf("nenhuma aprovação pendente para %s", specID)
+		return err
 	}
-	if err := json.Unmarshal(data, &req); err != nil {
+	defer release()
+	req, err := Read(id)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if req.ID != requestID {
+		return fmt.Errorf("pedido de aprovação mudou")
+	}
+	return os.Remove(Path(id))
+}
+
+func Read(id string) (Request, error) {
+	var req Request
+	b, err := os.ReadFile(Path(id))
+	if err != nil {
 		return req, err
 	}
-	return req, nil
+	return req, json.Unmarshal(b, &req)
 }
 
-// Wait bloqueia até a decisão ou o timeout (0 = sem timeout).
-func Wait(specID string, poll, timeout time.Duration) (Request, error) {
+func Wait(id, requestID string, poll, timeout time.Duration) (Request, error) {
 	if poll <= 0 {
 		poll = 2 * time.Second
 	}
-	deadline := time.Time{}
-	if timeout > 0 {
-		deadline = time.Now().Add(timeout)
-	}
+	start := time.Now()
 	for {
-		req, err := Read(specID)
-		if err == nil && req.Decision != "" {
+		req, err := Read(id)
+		if err != nil {
+			return req, err
+		}
+		if req.ID != requestID {
+			return req, fmt.Errorf("pedido de aprovação mudou enquanto a spec aguardava")
+		}
+		if req.Decision != "" && !state.IsPaused(id) {
 			return req, nil
 		}
-		if !deadline.IsZero() && time.Now().After(deadline) {
-			return req, fmt.Errorf("gate humano da spec %s sem decisão após %s", specID, timeout)
+		if timeout > 0 && time.Since(start) > timeout {
+			return req, fmt.Errorf("gate humano da spec %s sem decisão após %s", id, timeout)
 		}
 		time.Sleep(poll)
 	}
-}
-
-func write(req Request) error {
-	if err := os.MkdirAll(state.Dir(req.SpecID), 0o755); err != nil {
-		return err
-	}
-	data, err := json.MarshalIndent(req, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := Path(req.SpecID) + ".tmp"
-	if err := os.WriteFile(tmp, append(data, '\n'), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, Path(req.SpecID))
 }

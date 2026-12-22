@@ -3,7 +3,9 @@ package runner
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -25,7 +27,8 @@ import (
 type Options struct {
 	// DryRun escreve o prompt de cada stage sem executar o harness,
 	// sem criar trigger e sem avançar o estado como concluído.
-	DryRun bool
+	DryRun    bool
+	QueueMode bool
 	// LogDir é a raiz dos logs por spec/stage. Vazio usa "logs".
 	LogDir string
 	// StageTimeout sobrescreve o timeout do stage (testes/ajuste fino).
@@ -52,6 +55,7 @@ type Runner struct {
 	Options  Options
 	profile  *spec.Profile
 	feedback string
+	planID   string
 }
 
 func New(root, hooksBin string, s *spec.Spec) *Runner {
@@ -78,29 +82,74 @@ func (r *Runner) Run() error {
 	if err != nil {
 		return err
 	}
-	r.Spec.Stages = stages
-	r.profile = profile
-	if prev, recovered := state.Recover(r.Spec.SpecID); recovered {
-		fmt.Printf("[runner] Estado anterior recuperado (stage %s); retomando do início do pipeline\n", prev.CurrentStage)
+	if len(stages) == 0 {
+		return fmt.Errorf("spec sem stages")
 	}
-	if !r.Options.NoIsolation && !r.Options.DryRun {
-		ws, err := workspace.Prepare(r.Spec.Target.Repo, r.Spec.Target.BaseBranch, r.Spec.SpecID, "")
+	r.Spec.Stages, r.profile = stages, profile
+	data, err := json.Marshal(struct {
+		Spec    *spec.Spec
+		Profile *spec.Profile
+	}{r.Spec, profile})
+	if err != nil {
+		return err
+	}
+	r.planID = fmt.Sprintf("sha256:%x", sha256.Sum256(data))
+	if r.Options.DryRun {
+		for _, s := range stages {
+			if err := r.invokeHarness(s); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	release, ok, err := state.TryLease(filepath.Join(state.Root(), "executor.lock"))
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrBusy
+	}
+	defer release()
+	id := r.Spec.SpecID
+	for _, dep := range r.Spec.DependsOn {
+		if state.Read(dep).Status != state.StatusCompleted {
+			return fmt.Errorf("dependência %s não concluída", dep)
+		}
+	}
+	st, loadErr := state.Load(id)
+	if loadErr != nil && !errors.Is(loadErr, os.ErrNotExist) {
+		return loadErr
+	}
+	if loadErr == nil && st.PlanID != r.planID {
+		return fmt.Errorf("a spec ou o perfil mudou desde o checkpoint; revise e use um novo spec_id")
+	}
+	if st.Status == state.StatusCompleted {
+		return nil
+	}
+	if st.Status == state.StatusFailed {
+		return fmt.Errorf("spec %s falhou em %s: %s", id, st.FailedStage, st.Error)
+	}
+	if !r.Options.NoIsolation {
+		ws, err := workspace.Prepare(r.Spec.Target.Repo, r.Spec.Target.BaseBranch, id, "")
 		if err != nil {
 			return err
 		}
 		r.Options.WorkDir = ws.Dir
 		fmt.Printf("[runner] Worktree isolado: %s (branch %s)\n", ws.Dir, ws.Branch)
-		audit.Log(r.Spec.SpecID, "sistema", "worktree "+ws.Dir+" branch "+ws.Branch)
 	}
-	state.Write(r.Spec.SpecID, state.New(r.Spec.SpecID, r.Spec.Stages[0].Name))
-	err = r.executePipeline(r.Spec.Stages[0].Name)
-	if err == nil && !r.Options.DryRun {
-		st := state.Read(r.Spec.SpecID)
-		st.CompletedAt = st.UpdatedAt
-		state.TransitionTo(r.Spec.SpecID, st, state.StatusCompleted, "", "sistema", "pipeline concluído")
+	if errors.Is(loadErr, os.ErrNotExist) {
+		st = state.New(id, stages[0].Name)
+		st.PlanID = r.planID
+		if err := state.Write(id, st); err != nil {
+			return err
+		}
 	}
-	return err
+	r.feedback = st.Feedback
+	return r.executePipeline(st.CurrentStage)
 }
+
+var ErrBusy = errors.New("a fábrica já está executando uma spec")
+var ErrHeld = errors.New("spec aguardando decisão ou retomada")
 
 func (r *Runner) executePipeline(currentStage string) error {
 	byName := map[string]spec.Stage{}
@@ -109,82 +158,135 @@ func (r *Runner) executePipeline(currentStage string) error {
 		byName[s.Name] = s
 		order = append(order, s.Name)
 	}
-	attempts := map[string]int{}
+	id := r.Spec.SpecID
 	for currentStage != "" && currentStage != "null" {
 		s, ok := byName[currentStage]
 		if !ok {
-			return fmt.Errorf("stage %q não existe", currentStage)
+			return r.fail(currentStage, fmt.Errorf("stage %q não existe", currentStage))
 		}
-		// Pause manual por spec: espera entre stages, sem matar o processo.
-		for state.IsPaused(r.Spec.SpecID) && !r.Options.DryRun {
-			fmt.Printf("[runner] Spec %s pausada; aguardando retomada\n", r.Spec.SpecID)
-			time.Sleep(2 * time.Second)
+		for state.IsPaused(id) {
+			if r.Options.QueueMode {
+				return ErrHeld
+			}
+			time.Sleep(r.poll())
 		}
-		if r.needsHumanGate(s) && !r.Options.DryRun {
-			if err := r.waitHumanGate(s); err != nil {
+		if r.needsHumanGate(s) {
+			req, err := r.waitHumanGate(s)
+			if err != nil {
 				return err
+			}
+			if req.Decision == "rejected" {
+				prev := previousAgentStage(order, byName, s.Name)
+				if prev == "" || state.Read(id).Attempts[prev] >= maxCorrectionRounds(r) {
+					return r.fail(s.Name, fmt.Errorf("gate rejeitado; limite ou ausência de stage de correção: %s", req.Comment))
+				}
+				r.feedback = "Rejeição humana: " + req.Comment
+				if err := r.checkpoint(prev, "", r.feedback); err != nil {
+					return err
+				}
+				currentStage = prev
+				continue
 			}
 		}
 		maxAttempts := s.MaxRetries
 		if maxAttempts <= 0 {
 			maxAttempts = 1
 		}
-		var err error
+		var runErr error
 		for attempt := 1; attempt <= maxAttempts; attempt++ {
-			attempts[s.Name]++
-			fmt.Printf("[runner] Executando stage: %s (%s / %s) tentativa %d/%d\n",
-				s.Name, s.Harness, s.Model, attempt, maxAttempts)
-			err = r.invokeHarness(s)
-			if err == nil {
+			for state.IsPaused(id) {
+				if r.Options.QueueMode {
+					return ErrHeld
+				}
+				time.Sleep(r.poll())
+			}
+			if err := state.Update(id, func(st *state.State) error {
+				if st.Status != state.StatusPaused {
+					st.Status = state.StatusRunning
+				}
+				if st.Attempts == nil {
+					st.Attempts = map[string]int{}
+				}
+				st.Attempts[s.Name]++
+				if attempt > 1 {
+					st.RetryCount++
+				}
+				st.History = append(st.History, state.Transition{At: time.Now().Format(time.RFC3339Nano), Status: st.Status, Stage: s.Name, Actor: "sistema", Note: fmt.Sprintf("tentativa %d", st.Attempts[s.Name])})
+				return nil
+			}); err != nil {
+				return err
+			}
+			runErr = r.invokeHarness(s)
+			if runErr == nil {
 				break
 			}
-			r.feedback = fmt.Sprintf("O stage %s falhou: %v", s.Name, err)
-			fmt.Printf("[runner] Stage %s falhou (tentativa %d/%d): %v\n", s.Name, attempt, maxAttempts, err)
+			r.feedback = fmt.Sprintf("O stage %s falhou: %v", s.Name, runErr)
 		}
-		if err != nil {
-			st := state.Read(r.Spec.SpecID)
-			st.CurrentSpec = r.Spec.SpecID
-			st.FailedStage = s.Name
-			st.Error = err.Error()
-			st.RetryCount = attempts[s.Name]
-			state.TransitionTo(r.Spec.SpecID, st, state.StatusFailed, s.Name, "sistema",
-				fmt.Sprintf("esgotadas %d tentativas: %v", maxAttempts, err))
-			return err
+		if runErr != nil {
+			return r.fail(s.Name, runErr)
 		}
-		// Veredito estruturado do review: changes_requested volta ao
-		// stage de implementação anterior com os achados como feedback.
-		if s.Verdict == "structured" && !r.Options.DryRun {
-			verdict, findings, verr := r.readVerdict(s)
-			if verr != nil {
-				return verr
+		if s.Verdict == "structured" {
+			verdict, findings, err := r.readVerdict(s)
+			if err != nil {
+				return r.fail(s.Name, err)
 			}
 			if verdict == "changes_requested" {
 				prev := previousAgentStage(order, byName, s.Name)
-				if prev == "" {
-					return fmt.Errorf("review pediu mudanças mas não há stage de implementação anterior")
-				}
-				if attempts[prev] >= maxCorrectionRounds(r) {
-					return fmt.Errorf("loop de correção esgotado (%d voltas) no review %s", attempts[prev], s.Name)
+				if prev == "" || state.Read(id).Attempts[prev] >= maxCorrectionRounds(r) {
+					return r.fail(s.Name, fmt.Errorf("loop de correção esgotado no review %s", s.Name))
 				}
 				r.feedback = "O review (goldfish) pediu mudanças:\n" + findings
-				fmt.Printf("[runner] Review pediu mudanças; voltando para %s\n", prev)
+				if err := r.checkpoint(prev, "", r.feedback); err != nil {
+					return err
+				}
 				currentStage = prev
 				continue
 			}
 		}
 		r.feedback = ""
-		if !r.Options.DryRun {
-			st := state.Read(r.Spec.SpecID)
-			st.CurrentSpec = r.Spec.SpecID
-			st.CurrentStage = s.Next
-			st.LastCompleted = s.Name
-			st.Error = ""
-			st.FailedStage = ""
-			state.Write(r.Spec.SpecID, st)
+		if err := r.checkpoint(s.Next, s.Name, ""); err != nil {
+			return err
 		}
 		currentStage = s.Next
 	}
 	return nil
+}
+
+func (r *Runner) poll() time.Duration {
+	if r.Options.GatePoll > 0 {
+		return r.Options.GatePoll
+	}
+	return 250 * time.Millisecond
+}
+
+func (r *Runner) checkpoint(next, completed, feedback string) error {
+	return state.Update(r.Spec.SpecID, func(st *state.State) error {
+		st.CurrentStage = next
+		st.Feedback = feedback
+		if completed != "" {
+			st.LastCompleted = completed
+		}
+		if next == "" || next == "null" {
+			st.Status = state.StatusCompleted
+			st.CompletedAt = time.Now().Format(time.RFC3339Nano)
+		} else if st.Status != state.StatusPaused {
+			st.Status = state.StatusRunning
+		}
+		st.History = append(st.History, state.Transition{At: time.Now().Format(time.RFC3339Nano), Status: st.Status, Stage: next, Actor: "sistema", Note: "checkpoint"})
+		return nil
+	})
+}
+
+func (r *Runner) fail(stage string, cause error) error {
+	err := state.Update(r.Spec.SpecID, func(st *state.State) error {
+		st.Status = state.StatusFailed
+		st.Error = cause.Error()
+		st.FailedStage = stage
+		st.FailedAt = time.Now().Format(time.RFC3339Nano)
+		st.History = append(st.History, state.Transition{At: st.FailedAt, Status: st.Status, Stage: stage, Actor: "sistema", Note: cause.Error()})
+		return nil
+	})
+	return errors.Join(cause, err)
 }
 
 func maxCorrectionRounds(r *Runner) int {
@@ -381,7 +483,9 @@ func (r *Runner) runGates(s spec.Stage) error {
 			return runErr
 		}
 	}
-	gatereport.Write(report)
+	if !r.Options.DryRun {
+		gatereport.Write(report)
+	}
 	r.writeLog(s, strings.Join(s.Commands, "\n"), out.String(), nil, time.Since(start))
 	return nil
 }
@@ -393,32 +497,69 @@ func (r *Runner) needsHumanGate(s spec.Stage) bool {
 		return true
 	}
 	if s.Name == "pr_creation" {
-		if r.Spec.Overrides.HumanGateBeforePR != nil {
-			return *r.Spec.Overrides.HumanGateBeforePR
-		}
 		if r.Spec.Risk == "high" {
 			return true
 		}
 		if r.profile != nil && r.profile.HumanGates.BeforePR {
 			return true
 		}
+		return r.Spec.Overrides.HumanGateBeforePR != nil && *r.Spec.Overrides.HumanGateBeforePR
 	}
 	return false
 }
 
-func (r *Runner) waitHumanGate(s spec.Stage) error {
-	question := fmt.Sprintf("Aprovar a execução do stage %s da spec %s?", s.Name, r.Spec.SpecID)
-	if err := approval.Ask(r.Spec.SpecID, s.Name, question); err != nil {
-		return err
-	}
-	fmt.Printf("[gate] Aguardando aprovação humana: agentfactory approve %s | reject %s --comment \"...\"\n",
-		r.Spec.SpecID, r.Spec.SpecID)
-	req, err := approval.Wait(r.Spec.SpecID, r.Options.GatePoll, r.Options.GateTimeout)
+func (r *Runner) gateEvidence(s spec.Stage) (approval.Evidence, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	rev, err := workspace.Snapshot(ctx, r.Options.WorkDir)
 	if err != nil {
-		return err
+		return approval.Evidence{}, err
 	}
-	if req.Decision != "approved" {
-		return fmt.Errorf("gate humano rejeitou o stage %s: %s", s.Name, req.Comment)
+	st, err := state.Load(r.Spec.SpecID)
+	if err != nil {
+		return approval.Evidence{}, err
 	}
-	return nil
+	e := approval.Evidence{PlanID: r.planID, Revision: rev, PredecessorAttempt: st.Attempts[st.LastCompleted]}
+	if b, err := os.ReadFile(gatereport.Path(r.Spec.SpecID)); err == nil {
+		e.Report = string(b)
+		e.ReportDigest = fmt.Sprintf("sha256:%x", sha256.Sum256(b))
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return e, err
+	}
+	return e, nil
+}
+
+func (r *Runner) waitHumanGate(s spec.Stage) (approval.Request, error) {
+	for {
+		evidence, err := r.gateEvidence(s)
+		if err != nil {
+			return approval.Request{}, r.fail(s.Name, err)
+		}
+		req, err := approval.Ensure(r.Spec.SpecID, s.Name, "Aprovar esta revisão para "+s.Name+"?", evidence)
+		if err != nil {
+			return req, err
+		}
+		if err := state.Update(r.Spec.SpecID, func(st *state.State) error {
+			if st.Status != state.StatusPaused {
+				st.Status = state.StatusWaiting
+			}
+			return nil
+		}); err != nil {
+			return req, err
+		}
+		if r.Options.QueueMode && (req.Decision == "" || state.IsPaused(r.Spec.SpecID)) {
+			return req, ErrHeld
+		}
+		req, err = approval.Wait(r.Spec.SpecID, req.ID, r.poll(), r.Options.GateTimeout)
+		if err != nil {
+			return req, err
+		}
+		now, err := r.gateEvidence(s)
+		if err != nil {
+			return req, err
+		}
+		if now == req.Evidence {
+			return req, nil
+		}
+	}
 }

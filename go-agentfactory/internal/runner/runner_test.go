@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"agentfactory/internal/spec"
+	"agentfactory/internal/state"
 )
 
 func chdir(t *testing.T, dir string) {
@@ -176,5 +177,43 @@ func TestReviewChangesRequestedVoltaParaImpl(t *testing.T) {
 	}
 	if reviews != 2 {
 		t.Fatalf("esperava 2 reviews (volta ao impl), veio %d", reviews)
+	}
+}
+
+func TestRestartDoesNotRepeatCompletedStage(t *testing.T) {
+	dir := t.TempDir()
+	chdir(t, dir)
+	s := testSpec(dir)
+	s.Stages[0].Next = "two"
+	s.Stages = append(s.Stages, spec.Stage{Name: "two", Harness: "claude", Model: "m"})
+	r := New(dir, "", s)
+	r.Options.NoIsolation = true
+	r.Options.LookPath = func(string) (string, error) { return "fake", nil }
+	calls := 0
+	r.Options.RunCommand = func(context.Context, string, []string, string) (string, error) {
+		calls++
+		if calls == 1 {
+			if err := state.Pause(s.SpecID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return "ok", nil
+	}
+	r.Options.QueueMode = true
+	if err := r.Run(); !errors.Is(err, ErrHeld) {
+		t.Fatalf("wanted checkpoint pause: %v", err)
+	}
+	st := state.Read(s.SpecID)
+	if st.Status != state.StatusPaused || st.LastCompleted != "impl" || st.CurrentStage != "two" {
+		t.Fatalf("%+v", st)
+	}
+	if err := state.Resume(s.SpecID); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 || state.Read(s.SpecID).Status != state.StatusCompleted {
+		t.Fatalf("calls=%d", calls)
 	}
 }
