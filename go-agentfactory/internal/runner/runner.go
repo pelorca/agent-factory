@@ -148,7 +148,16 @@ func (r *Runner) Run() error {
 	if errors.Is(loadErr, os.ErrNotExist) {
 		st = state.New(id, stages[0].Name)
 		st.PlanID = r.planID
+		st.StageOrder = spec.StageOrder(stages)
 		if err := state.Write(id, st); err != nil {
+			return err
+		}
+	} else if len(st.StageOrder) == 0 {
+		// Backfill older checkpoints only after the existing plan ID matches.
+		if err := state.Update(id, func(current *state.State) error {
+			current.StageOrder = spec.StageOrder(stages)
+			return nil
+		}); err != nil {
 			return err
 		}
 	}

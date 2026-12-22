@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"agentfactory/internal/spec"
 	"agentfactory/internal/state"
@@ -65,5 +66,61 @@ func TestQueueApprovesExactBatchAndHonorsDependencies(t *testing.T) {
 	}
 	if worked, err := Step(run); worked || err != nil {
 		t.Fatalf("executou novamente: %v %v", worked, err)
+	}
+}
+
+func TestViewsReportWaitingPositionsAndPersistedStageOrder(t *testing.T) {
+	t.Setenv("AGENTFACTORY_STATE_DIR", t.TempDir())
+	dir := t.TempDir()
+	draftFile(t, dir, "a", "", "Ativa")
+	draftFile(t, dir, "b", "a", "Depende de a")
+	draftFile(t, dir, "c", "", "Independente")
+	d, err := Review(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Enqueue(dir, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	active := state.New("a", "gates")
+	active.StageOrder = []string{"dev", "gates"}
+	if err := state.Write("a", active); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := Views()
+	if err != nil || len(rows) != 3 {
+		t.Fatalf("%+v %v", rows, err)
+	}
+	if got := rows[0]; got.Status != state.StatusRunning || got.Position != 0 || strings.Join(got.StageOrder, ",") != "dev,gates" {
+		t.Fatalf("active: %+v", got)
+	}
+	if got := rows[1]; got.Position != 1 || len(got.Depends) != 1 || strings.Join(got.StageOrder, ",") != "impl" {
+		t.Fatalf("next: %+v", got)
+	}
+	if rows[2].Position != 2 {
+		t.Fatalf("third: %+v", rows[2])
+	}
+	stamp, err := time.Parse(time.RFC3339Nano, rows[0].EnqueuedAt)
+	if err != nil || stamp.After(time.Now()) || rows[1].EnqueuedAt != rows[0].EnqueuedAt || rows[2].EnqueuedAt != rows[0].EnqueuedAt {
+		t.Fatalf("want one timestamp for the approved batch, got %+v (%v)", rows, err)
+	}
+	active.Status = state.StatusFailed
+	if err := state.Write("a", active); err != nil {
+		t.Fatal(err)
+	}
+	rows, err = Views()
+	if err != nil || len(rows) != 3 || rows[1].Status != "blocked" || rows[1].Position != 0 || rows[2].Position != 1 {
+		t.Fatalf("after failed dependency: %+v %v", rows, err)
+	}
+}
+
+func TestLegacyQueueKeepsPositionWithoutInventingEntryTime(t *testing.T) {
+	t.Setenv("AGENTFACTORY_STATE_DIR", t.TempDir())
+	if err := state.StoreJSON(path(), []Job{{ID: "legacy", Title: "Legacy queue item"}}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := Views()
+	if err != nil || len(rows) != 1 || rows[0].Position != 1 || rows[0].EnqueuedAt != "" {
+		t.Fatalf("legacy queue: %+v, %v", rows, err)
 	}
 }

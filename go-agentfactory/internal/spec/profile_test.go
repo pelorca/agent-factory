@@ -25,3 +25,14 @@ func TestResolveStagesDoTemplate(t *testing.T) {
 		t.Fatalf("resolve falhou: %v %d", err, len(stages))
 	}
 }
+
+func TestStageOrderFollowsNextLinks(t *testing.T) {
+	stages := []Stage{{Name: "dev", Next: "review"}, {Name: "skip"}, {Name: "publish"}, {Name: "review", Next: "publish"}}
+	if got := StageOrder(stages); len(got) != 3 || got[0] != "dev" || got[1] != "review" || got[2] != "publish" {
+		t.Fatalf("stage order = %v", got)
+	}
+	stages[2].Next = "dev"
+	if got := StageOrder(stages); got != nil {
+		t.Fatalf("invalid plan reported as %v", got)
+	}
+}

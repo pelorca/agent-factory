@@ -76,3 +76,25 @@ func ResolveStages(s *Spec, profilesDir string) ([]Stage, *Profile, error) {
 	}
 	return p.Stages, p, nil
 }
+
+// StageOrder follows the runner's next links, not the declaration order.
+func StageOrder(stages []Stage) []string {
+	if len(stages) == 0 {
+		return nil
+	}
+	nextByName := make(map[string]string, len(stages))
+	for _, stage := range stages {
+		nextByName[stage.Name] = stage.Next
+	}
+	order := make([]string, 0, len(stages))
+	for name := stages[0].Name; name != "" && name != "null"; {
+		next, ok := nextByName[name]
+		if !ok {
+			return nil
+		} // Unknown stage or cycle: can't report meaningful progress.
+		order = append(order, name)
+		delete(nextByName, name)
+		name = next
+	}
+	return order
+}
