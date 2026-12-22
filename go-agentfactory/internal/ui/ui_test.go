@@ -29,7 +29,7 @@ func TestUIExigeTokenEPauseFunciona(t *testing.T) {
 	}
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "/?token="+s.Token, nil))
-	if !strings.Contains(rec.Body.String(), "Panda") {
+	if page := rec.Body.String(); !strings.Contains(page, "Panda") || !strings.Contains(page, "function reviewRenderDiff(") || strings.Contains(page, "/* APPROVAL_REVIEW_JS */") {
 		t.Fatal("UI embutida não serviu")
 	}
 }

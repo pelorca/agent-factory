@@ -28,9 +28,7 @@ a{color:var(--brand);font-weight:650}.btn-approve{background:var(--ok);color:#ff
 .modal{position:fixed;z-index:11;inset:0 0 0 auto;width:min(740px,100%);background:#fff;box-shadow:-14px 0 48px #16203933;display:flex;flex-direction:column}
 .modalTop{padding:13px 21px;border-bottom:1px solid var(--line);background:#fff;justify-content:space-between;flex-wrap:nowrap}.modalTop h2{min-width:0;overflow-wrap:anywhere}.modalBody{overflow:auto;overscroll-behavior:contain;padding:17px 21px 24px}
 .modalBody>p,.modalBody>details{margin-bottom:9px}.revisionDetails{margin-top:12px;color:var(--muted);font-size:13px}.revisionDetails summary{cursor:pointer;font-weight:650}.revision{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 10px;margin:12px 0;font-size:12px}.revision dt{color:var(--muted)}.revision dd{margin:0;font-family:monospace;overflow-wrap:anywhere}
-.evidence{background:#f7f9fd;border:1px solid var(--line);border-radius:10px;padding:11px 12px;margin:9px 0}.evidence h3{font-size:14px;margin-bottom:3px}.evidence .meta{font-size:12px}.evidence.diff{border-color:#b3bdf2;background:#f1f3ff}.evidence.diff h3{color:#2e3da4}
 pre{background:#17203a;color:#eef1fb;border-radius:8px;padding:9px 10px;overflow:auto;font:12px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;margin:7px 0 0;max-height:260px}
-.diff pre{max-height:min(34dvh,270px);min-height:48px}.diff .plus{color:#9eebbf}.diff .minus{color:#ffb7c2}.diff .context{color:#b4c6ff}
 .decision{border-top:1px solid var(--line);padding-top:13px;margin-top:13px}.decision label{display:block;margin-bottom:5px;font-size:13px;font-weight:700}.decision .hint:empty{display:none}
 textarea{width:100%;min-height:61px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit;resize:vertical}
 .toast{position:fixed;left:50%;bottom:18px;transform:translate(-50%,140%);background:#162039;color:#fff;border-radius:10px;padding:9px 13px;transition:transform .2s;z-index:20;max-width:90vw;visibility:hidden}.toast.show{transform:translate(-50%,0);visibility:visible}
@@ -52,6 +50,109 @@ textarea{width:100%;min-height:61px;border:1px solid var(--line);border-radius:8
 
 @media(min-width:621px){.map-step:nth-child(5n)::after{display:none}}
 @media(max-width:620px){.map-card{padding:10px 10px 9px}.map-head{flex-wrap:wrap;gap:6px}.map-title{font-size:16px}.map-canvas{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 16px;padding:7px 8px}.map-step:not(:last-child)::after{width:17px}.map-step:nth-child(2n)::after{display:none}.map-step{gap:5px}.map-step small{font-size:10px}.map-foot{gap:6px 9px}.map-actions{margin-left:0}.map-tick{display:none}}
+
+.approval-modal{width:min(766px,100%)}
+.approval-modal .modalTop{padding:12px 22px;min-height:75px}
+.approval-modal .modalTop>div{min-width:0}
+.approval-modal .modalBody{flex:1;scrollbar-width:thin;padding:16px 22px 18px}
+.approval-identity{font:11px/1.4 ui-monospace,Consolas,monospace;color:var(--muted);margin-top:3px;overflow-wrap:anywhere}
+.approval-modal .modalBody>.approval-question{font-size:13px;color:#45516b;margin-bottom:12px}
+.approval-diff-shell.one-file{grid-template-columns:minmax(0,1fr)}
+.approval-file-pane{min-width:0}
+.approval-file-nav{max-height:420px;overflow:auto}
+.approval-file-tab{flex-shrink:0}
+.approval-diff-nav button[aria-disabled=true]{opacity:.45;cursor:default}
+.approval-code-scroll{max-height:min(46dvh,420px)}
+.approval-code-scroll:focus-visible{outline:2px solid var(--brand);outline-offset:-2px}
+.approval-fallback{margin:0 10px 10px}
+.approval-hunk{padding:4px 10px;background:#edf1fd;color:#44547c;font:11px ui-monospace,Consolas,monospace;white-space:pre;min-width:max-content}
+.approval-diff-limit{background:#fff4df;color:var(--warn);padding:7px 12px;font-size:12px}
+.approval-section-note{padding:0 12px 8px}
+.approval-raw{color:var(--muted);margin:0 12px 9px;font-size:11px}
+.approval-raw summary{cursor:pointer;font-weight:650}
+.approval-raw pre{font-size:11px}
+.approval-file-view .approval-raw{margin-top:8px}
+.approval-gates-list li{max-width:100%;overflow-wrap:anywhere}
+.approval-chip.neutral{background:#eef2f8;color:#3b5279}
+.approval-section-label>div{min-width:0}
+.approval-section{border:1px solid var(--line);border-radius:11px;background:white;margin:0 0 10px;min-width:0;overflow:hidden}
+.approval-section h3{font-size:14px}
+.approval-section-top{display:flex;justify-content:space-between;align-items:center;gap:9px;padding:11px 12px}
+.approval-section-label{display:flex;align-items:center;gap:8px;min-width:0}
+.approval-icon{width:26px;height:26px;display:grid;place-items:center;flex:0 0 auto;background:#edf0ff;color:var(--brand);border-radius:7px}
+.approval-icon svg{width:15px;height:15px}
+.approval-section .meta{font-size:12px}
+.approval-diff{border-color:#c7d0ef}
+.approval-diff .approval-section-top{background:#f7f8ff}
+.approval-diff-shell{border-top:1px solid #dfe5f3;display:grid;grid-template-columns:172px minmax(0,1fr)}
+.approval-file-nav{background:#f7f9fd;padding:7px 6px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:4px}
+.approval-file-tab{padding:7px 7px;font-size:11px;border-radius:7px;min-width:0;text-align:left;display:block;border-color:transparent;background:transparent;font-weight:720}
+.approval-file-tab{overflow-wrap:anywhere}
+.approval-file-tab small{display:block;color:var(--muted);font:10px ui-monospace,Consolas,monospace;margin-top:3px}
+.approval-file-tab[aria-pressed=true]{background:#e9edff;border-color:#c1cbf4;color:#2b3da2}
+.approval-diff-nav{display:flex;align-items:center;gap:4px;white-space:nowrap;color:var(--muted);font-size:11px}
+.approval-diff-nav button{height:30px;width:30px;padding:0;font-size:16px;line-height:1}
+.approval-diff-nav span{padding:0 4px}
+.approval-mobile-chooser{display:none}
+.approval-file-head{display:flex;align-items:center;min-width:0;gap:7px;padding:8px 10px;border-bottom:1px solid #e6eaf1;font-size:12px;background:#fff}
+.approval-file-head div{flex:1;min-width:0}
+.approval-file-head b{overflow-wrap:anywhere}
+.approval-file-head small{overflow-wrap:anywhere;margin-left:7px;font-family:ui-monospace,Consolas,monospace;color:var(--muted);font-size:10px}
+.approval-lang{background:#eef2f8;padding:2px 5px;border-radius:4px;color:#3b5279;font-size:10px;font-weight:750}
+.approval-counts{white-space:nowrap;font:11px ui-monospace,Consolas,monospace}
+.approval-counts b:first-child{color:#14674a}
+.approval-counts b:last-child{color:#9a2439}
+.approval-code-scroll{overflow:auto;scrollbar-width:thin;padding:0 0 4px;background:#fff}
+.approval-diffline{display:grid;grid-template-columns:25px 25px 20px minmax(max-content,1fr);width:max-content;min-width:100%;min-height:23px;align-items:center;font:12px/1.25 ui-monospace,Consolas,monospace}
+.approval-diffline code{white-space:pre;font:inherit;padding-right:11px}
+.approval-diffline .ln,.approval-diffline .sign{text-align:center;font-size:10px;color:#576480}
+.approval-diffline .sign{font-size:13px;font-weight:800}
+.approval-diffline.add{background:#e7f5ed}
+.approval-diffline.del{background:#fcebf0}
+.approval-diffline.add .sign{color:#14674a}
+.approval-diffline.del .sign{color:#9a2439}
+.approval-syn-key,.approval-syn-name{color:#3a3aab;font-weight:690}
+.approval-syn-num{color:#8a400f}
+.approval-syn-str{color:#106245}
+.approval-syn-comment{color:#566987}
+.approval-chip{display:inline-flex;align-items:center;gap:5px;padding:4px 7px;border-radius:6px;font-weight:750;font-size:11px;white-space:nowrap}
+.approval-chip.ok{color:#14674a;background:#e7f5ed}
+.approval-chip.bad{color:#a52036;background:#fcebf0}
+.approval-gates{background:#f8fafc}
+.approval-gates .approval-section-top{flex-wrap:wrap}
+.approval-gates-list{display:flex;gap:5px;flex-wrap:wrap;margin:0 12px 10px;padding:0;list-style:none}
+.approval-gates-list li{font-size:11px;padding:3px 7px;background:white;border:1px solid #dbe4ef;border-radius:6px;color:#3e536b}
+.approval-gates-list li b{color:var(--ok);margin-right:5px}
+.approval-gates-list li.bad b{color:var(--bad)}
+.approval-findings{list-style:none;padding:0;margin:0 12px 10px;color:#29364d;font-size:12px}
+.approval-findings li{overflow-wrap:anywhere;display:flex;gap:8px;padding:6px 0;border-top:1px solid #e7ecf4;align-items:baseline}
+.approval-findings li:before{content:'•';color:var(--brand);font-weight:800}
+.approval-findings-label{padding:0 12px 5px;font-weight:730;color:#435476;font-size:11px}
+.approval-modal .revisionDetails{margin:9px 0 0}
+.approval-modal .revisionDetails summary{min-height:26px}
+.approval-modal .decision{margin-top:7px;padding-top:10px}
+.approval-modal .decision textarea{display:block;min-height:52px}
+.approval-modal .decision .actions{margin-top:8px}
+.approval-modal .decision textarea::placeholder{color:#63728c;font-size:12px}
+@media (max-width:620px){.approval-modal .modalTop{padding:9px 12px;min-height:63px}
+.approval-modal .modalBody{padding:10px 12px 16px}
+.approval-modal .modalTop button{min-height:40px}
+.approval-modal .title{font-size:16px}
+.approval-modal .approval-question{font-size:12px}
+.approval-section-top{padding:8px 9px}
+.approval-diff-shell{grid-template-columns:minmax(0,1fr)}
+.approval-file-nav{display:none}
+.approval-mobile-chooser{display:block;padding:5px 8px;background:#f7f9fd;border-bottom:1px solid var(--line)}
+.approval-mobile-chooser select{min-width:0;width:100%;font:650 12px system-ui;color:#2d3f83;display:block;min-height:44px;border:1px solid #c5ceec;border-radius:7px;padding:2px 8px;background:white}
+.approval-section{margin-bottom:8px}
+.approval-file-head{padding:6px 8px}
+.approval-diffline{grid-template-columns:23px 23px 17px minmax(max-content,1fr);font-size:11px;min-height:22px}
+.approval-diff-nav button{height:44px;width:44px}
+.approval-modal .decision button{min-height:44px}
+.approval-findings li{overflow-wrap:anywhere;padding:5px 0}
+.approval-modal .revisionDetails summary{min-height:24px}
+}
+
 </style></head><body>
 <header><div class="topbar">
   <div class="logo">Panda<span>Bot</span></div>
@@ -74,6 +175,7 @@ textarea{width:100%;min-height:61px;border:1px solid var(--line);border-radius:8
 <div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="panelTitle" hidden></div>
 <div class="toast" id="toast" role="status"></div>
 <script>
+/* APPROVAL_REVIEW_JS */
 const labels={queued:'Na fila',blocked:'Dependência falhou',running:'Em execução',waiting_approval:'Aguardando aprovação',paused:'Pausada',completed:'Concluída',failed:'Falhou',recovered:'Pode retomar'};
 let lastSnapshot='',refreshSeq=0;
 function el(tag,text,kind){const n=document.createElement(tag);if(text!=null)n.textContent=text;if(kind)n.className=kind;return n;}
@@ -87,9 +189,13 @@ const post=(path,body)=>api(path,{method:'POST',headers:{'Content-Type':'applica
 let previousFocus=null;
 const main=document.querySelector('main'), header=document.querySelector('header');
 const modal=document.getElementById('modal'), scrim=document.getElementById('scrim');
-function openPanel(title){
+function openPanel(title,specID=''){
+ modal.classList.toggle('approval-modal',Boolean(specID));
  const bar=el('div',null,'row modalTop'), heading=el('h2',title,'title'), body=el('div',null,'modalBody');
- heading.id='panelTitle';bar.append(heading,button('Fechar',closeModal));modal.replaceChildren(bar,body);
+ heading.id='panelTitle';
+ if(specID){const identity=el('div');identity.append(heading,el('p',specID,'approval-identity'));bar.append(identity);}
+ else bar.append(heading);
+ bar.append(button('Fechar',closeModal));modal.replaceChildren(bar,body);
  if(modal.hidden)previousFocus=document.activeElement;
  modal.hidden=false;scrim.hidden=false;main.inert=true;header.inert=true;document.body.classList.add('panel-open');bar.lastChild.focus();
  return body;
@@ -99,33 +205,14 @@ function closeModal(){
  modal.hidden=true;scrim.hidden=true;main.inert=false;header.inert=false;document.body.classList.remove('panel-open');
  (previousFocus?.isConnected?previousFocus:header.querySelector('button'))?.focus();
 }
-function evidenceBlock(title,value,note,kind=''){
- const section=el('section',null,'evidence '+kind);
- section.append(el('h3',title));if(note)section.append(el('p',note,'meta'));
- if(value){
-  const pre=el('pre');pre.tabIndex=0;pre.setAttribute('aria-label',title);
-  if(kind==='diff'){
-   // Keep the original diff text, including its final newline, and only color the lines.
-   const lines=value.match(/[^\n]*\n|[^\n]+$/g)||[];
-   for(const line of lines){
-    const prefix=line[0], tone=/^(diff |index |@@|\+\+\+|---)/.test(line)?'context':prefix==='+'?'plus':prefix==='-'?'minus':'';
-    pre.append(el('span',line,tone));
-   }
-  }else pre.textContent=value;
-  section.append(pre);
- }
- return section;
-}
 function decideRequest(req,title){
- const panel=openPanel(title), evidence=req.evidence||{}, revision=evidence.revision||{};
- panel.append(el('p',req.question),evidenceBlock('Diff do candidato',revision.diff,revision.diff?'Mudanças desta revisão.':'O pedido não traz alterações em diff.','diff'));
- panel.append(evidenceBlock('Gates',evidence.gates_report,evidence.gates_report?'Relatório apresentado para esta revisão.':'Nenhum relatório vinculado a este pedido.'));
- panel.append(evidenceBlock('Review goldfish',evidence.review,evidence.review?'Veredito apresentado para esta revisão.':'Nenhum veredito vinculado a este pedido.'));
+ const panel=openPanel(title,req.spec_id), evidence=req.evidence||{}, revision=evidence.revision||{};
+ panel.append(el('p',req.question,'approval-question'),reviewRenderDiff(revision.diff),reviewRenderGates(evidence.gates_report),reviewRenderVerdict(evidence.review));
  const ids=el('details',null,'revisionDetails'), rev=el('dl',null,'revision');
  for(const [key,value] of [['HEAD',revision.head],['Árvore',revision.tree],['Plano',evidence.plan_id],['Spec',req.spec_id],['Pedido',req.request_id],['Digest dos gates',evidence.gates_digest],['Digest do review',evidence.review_digest]])if(value)rev.append(el('dt',key),el('dd',value));
  ids.append(el('summary','Identificadores da revisão'),rev);panel.append(ids);
  const decision=el('div',null,'decision'), comment=el('textarea'), label=el('label','Comentário (obrigatório para rejeitar)');
- comment.id='decisionComment';label.htmlFor=comment.id;decision.append(label,comment);
+ comment.id='decisionComment';comment.placeholder='Deixe uma justificativa para esta revisão.';label.htmlFor=comment.id;decision.append(label,comment);
  const hint=el('p',null,'hint'), actions=el('div',null,'actions');hint.setAttribute('role','status');
  const decide=async approved=>{
   hint.textContent='';for(const b of actions.children)b.disabled=true;
@@ -163,6 +250,7 @@ function updateTimers(){for(const n of document.querySelectorAll('[data-elapsed]
 function stat(label,value,kind){const n=el('li',null,kind);n.append(el('b',value),document.createTextNode(label));return n;}
 const phaseIcons=new Map(Object.entries({
  Dev:'<path d="m8 6-6 6 6 6m8-12 6 6-6 6m-2-15-4 18"/>',
+ goldfish:'<path d="M17 12c-5-7-10-6-14 0 4 6 9 7 14 0l4 4V8zM7.5 12h.01"/>',
  Gates:'<path d="M9 3h6m-5 0v7l-5 8a1.6 1.6 0 0 0 1.4 2.4h11.2A1.6 1.6 0 0 0 19 18l-5-8V3M8 14h8"/>',
  Review:'<path d="M2 12s3.9-6 10-6 10 6 10 6-3.9 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/>',
  PR:'<circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="19" r="2"/><path d="M6 7v10M18 17V9c0-2.2-1.8-4-4-4h-2m2 2-2-2 2-2"/>',
