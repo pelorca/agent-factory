@@ -8,19 +8,17 @@
 
 ## 1. Decisão
 
-**Um binário só (panda-cli), três modos:**
+A fábrica e a interface rodam localmente. A mesma UI HTML é embutida
+via `go:embed` e servida em `127.0.0.1`, com token. Há dois executáveis:
 
-| Modo | Comando | Papel |
-|------|---------|-------|
-| CLI | `panda ...` | Instala/atualiza skills e MCPs; comandos da fábrica para quem vive no terminal |
-| Bandeja | `panda tray` | Ícone na bandeja com badge de aprovações pendentes; autostart registrado pelo instalador |
-| UI web embutida | `panda ui` ou clique na bandeja | HTML embutido via `go:embed`, servido em `127.0.0.1` com token, abre no navegador |
+| Executável | Como abrir | O que acontece no Windows |
+|---|---|---|
+| `agentfactory.exe` | Sem argumentos ou com `ui` | Abre a UI no navegador padrão. O CLI continua disponível para os outros comandos. |
+| `pandabot.exe` | Atalho **PandaBot** no menu Iniciar ou duplo clique no executável | Inicia o app de bandeja sem terminal. Tenta abrir a janela própria com WebView2; se ela não puder ser criada, abre o navegador padrão. |
 
-Não haverá aplicativo desktop nativo separado: seria um segundo artefato
-para distribuir, assinar/notarizar e atualizar, sem ganho funcional. Os
-mocks HTML existentes viram a UI de verdade. CLI e UI chamam o **mesmo
-núcleo** (fila, estado, aprovações); a UI é uma janela sobre o motor, não
-um segundo motor.
+A janela própria e o navegador mostram a mesma UI. O PandaBot de bandeja
+não é um segundo motor. A janela nativa no Windows usa o [WebView2
+Runtime](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution).
 
 ## 2. Processo em segundo plano é a regra
 
@@ -46,15 +44,29 @@ um segundo motor.
    lote de specs gerado pela skill PRD → spec, incluindo
    `open_questions` e conflitos de módulo, antes de liberar a fila.
 
-## 4. Bandeja
+## 4. Instalação e bandeja no Windows
 
-- Ícone do panda com **badge de aprovações pendentes**.
-- Menu enxuto: Abrir PandaBot · Aprovações pendentes (N) ·
-  Pausar/retomar fábrica · Atualizar skills e MCPs · Sair.
-- **Notificação só para decisão**: aprovação pendente ou spec travada.
-  Stage concluído e PR criado vão para resumo, sem interromper o dev.
-- Autostart registrado pelo instalador do panda-cli (LaunchAgent no Mac,
-  inicialização no Windows), removível pelo próprio CLI.
+1. Com Go no `PATH`, abra o PowerShell na raiz do repositório e rode
+   `./install/install-windows.ps1`. O destino padrão é `%USERPROFILE%/AgentFactory`;
+   use `-AgentFactoryRoot` para escolher outra pasta.
+2. Abra **PandaBot** no menu Iniciar. O instalador compila `pandabot.exe`
+   sem console e configura o atalho para usar a pasta instalada como
+   diretório de trabalho. Ele também mantém `agentfactory.exe` nessa pasta.
+3. Depois de fechar a janela, use **Abrir PandaBot** no ícone da bandeja
+   para reabri-la. **Sair** encerra o processo da bandeja. O atalho do
+   menu Iniciar não configura abertura automática ao iniciar o Windows.
+
+Se `agentfactory.exe` abrir a UI no navegador, isso é esperado. Se o PandaBot
+da bandeja cair no navegador, confira se o WebView2 Runtime está disponível.
+Para compilar só o app de bandeja, sem instalar, rode na raiz do repositório:
+
+```powershell
+go -C go-agentfactory build -ldflags '-H windowsgui' -o ../pandabot.exe ./cmd/pandabot
+./pandabot.exe
+```
+
+Badge de aprovações, notificações e ações adicionais na bandeja são parte
+do desenho, não passos necessários para instalar ou abrir a janela.
 
 ## 5. Atualização de skills e MCPs
 
@@ -67,7 +79,7 @@ um segundo motor.
 
 ## 6. API local mínima
 
-Servida pelo próprio panda-cli, somente `127.0.0.1`, com token na URL:
+Desenho da API servida pela UI local em `127.0.0.1`, com token na URL:
 
 - `GET /api/specs` — fila, estados e andamento.
 - `GET /api/specs/{id}` — detalhe, stages, log, evidências.
@@ -78,7 +90,6 @@ Servida pelo próprio panda-cli, somente `127.0.0.1`, com token na URL:
 
 ## 7. Fora de escopo
 
-- App desktop nativo / janela própria.
 - Acesso remoto ou multiusuário (é local, por dev).
 - Frontend da entrega (time de front tem solução própria).
 - Voz e prompt bar genérica: a interface é aprovação e visualização.

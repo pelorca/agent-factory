@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -23,6 +24,20 @@ func init() {
 	}
 	exe, _ := os.Executable()
 	repoRoot = filepath.Dir(filepath.Dir(filepath.Dir(exe)))
+	if runtime.GOOS == "windows" {
+		if source := os.Getenv("AGENTFACTORY_REPO_ROOT"); source != "" {
+			repoRoot = source
+		} else if cwd, err := os.Getwd(); err == nil {
+			// Keep direct `go run` from install/ usable without the wrapper.
+			for _, candidate := range []string{cwd, filepath.Dir(cwd), filepath.Dir(exe)} {
+				if _, err := os.Stat(filepath.Join(candidate, "go-agentfactory", "go.mod")); err == nil {
+					repoRoot = candidate
+					break
+				}
+			}
+		}
+	}
+
 }
 
 func log(format string, args ...interface{}) {
@@ -106,26 +121,54 @@ func compileHooks() {
 	log("✅ Hooks Go compilados")
 }
 
-func compileAgentfactory() {
+func compileAgentfactory() error {
 	agentSrc := filepath.Join(repoRoot, "go-agentfactory")
-	if _, err := os.Stat(agentSrc); err != nil {
-		log("⚠️  Código fonte Go não encontrado em %s", agentSrc)
-		return
-	}
-	binName := "agentfactory"
-	if runtime.GOOS == "windows" {
-		binName += ".exe"
-	}
 	log("🔨 Compilando agentfactory Go...")
 	cmd := exec.Command("go", "build", "-o", filepath.Join(agentFactoryRoot, "agentfactory"+getExeExt()), "./cmd/agentfactory")
 	cmd.Dir = agentSrc
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
-		log("⚠️  Falha ao compilar agentfactory Go: %v", err)
-		return
+	if err := runInstallerCommand(cmd); err != nil {
+		return fmt.Errorf("compilar agentfactory: %w", err)
 	}
 	log("✅ AgentFactory compilado")
+	return nil
+}
+
+func runInstallerCommand(cmd *exec.Cmd) error {
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	return cmd.Run()
+}
+
+// Pass the destination as data, not as part of the PowerShell program.
+const pandaBotShortcutScript = `
+$ErrorActionPreference = 'Stop'
+$root = $env:AGENTFACTORY_SHORTCUT_ROOT
+$programs = [Environment]::GetFolderPath('Programs')
+if ([string]::IsNullOrWhiteSpace($programs)) { throw 'Menu Iniciar do usuário indisponível.' }
+$null = New-Item -ItemType Directory -Path $programs -Force
+$shell = New-Object -ComObject WScript.Shell
+$link = $shell.CreateShortcut((Join-Path $programs 'PandaBot.lnk'))
+$link.TargetPath = Join-Path $root 'pandabot.exe'
+$link.WorkingDirectory = $root
+$link.Description = 'PandaBot - AgentFactory'
+$link.Save()
+`
+
+func installPandaBot(sourceRoot, installRoot string, run func(*exec.Cmd) error) error {
+	root, err := filepath.Abs(installRoot)
+	if err != nil {
+		return fmt.Errorf("resolver destino do PandaBot: %w", err)
+	}
+	build := exec.Command("go", "build", "-ldflags=-H=windowsgui", "-o", filepath.Join(root, "pandabot.exe"), "./cmd/pandabot")
+	build.Dir = filepath.Join(sourceRoot, "go-agentfactory")
+	if err := run(build); err != nil {
+		return fmt.Errorf("compilar pandabot.exe: %w", err)
+	}
+	shortcut := exec.Command("powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", pandaBotShortcutScript)
+	shortcut.Env = append(shortcut.Environ(), "AGENTFACTORY_SHORTCUT_ROOT="+root)
+	if err := run(shortcut); err != nil {
+		return fmt.Errorf("criar atalho do PandaBot no menu Iniciar: %w", err)
+	}
+	return nil
 }
 
 func getExeExt() string {
@@ -232,13 +275,37 @@ func createLaunchAgents() {
 }
 
 func main() {
+	if runtime.GOOS == "windows" {
+		root, err := filepath.Abs(agentFactoryRoot)
+		if err != nil {
+			log("❌ Pasta de instalação inválida: %v", err)
+			os.Exit(1)
+		}
+		if _, err := os.Stat(filepath.Join(repoRoot, "go-agentfactory", "go.mod")); err != nil {
+			log("❌ Código fonte do AgentFactory não encontrado: %v", err)
+			os.Exit(1)
+		}
+		agentFactoryRoot = root
+	}
 	log("🚀 Instalando AgentFactory em %s", agentFactoryRoot)
 	checkDeps()
 	createDirs()
 	copyFiles()
-	compileAgentfactory()
+	cliErr := compileAgentfactory()
+	if cliErr != nil {
+		log("⚠️  %v", cliErr)
+	}
 	compileHooks()
 	setupShell()
+	if runtime.GOOS == "windows" {
+		log("🔨 Compilando PandaBot e criando atalho no menu Iniciar...")
+		pandaErr := installPandaBot(repoRoot, agentFactoryRoot, runInstallerCommand)
+		if err := errors.Join(cliErr, pandaErr); err != nil {
+			log("❌ Instalação incompleta: %v", err)
+			os.Exit(1)
+		}
+		log("✅ PandaBot instalado: %s (atalho PandaBot no menu Iniciar)", filepath.Join(agentFactoryRoot, "pandabot.exe"))
+	}
 	if runtime.GOOS == "darwin" {
 		createLaunchAgents()
 	}
