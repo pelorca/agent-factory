@@ -52,6 +52,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/specs/", s.auth(s.specAction))
 	mux.HandleFunc("/api/approvals", s.auth(s.approvals))
 	mux.HandleFunc("/api/upload", s.auth(s.upload))
+	s.chatRoutes(mux)
 	return mux
 }
 
