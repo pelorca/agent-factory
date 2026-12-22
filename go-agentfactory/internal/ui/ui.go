@@ -6,6 +6,7 @@
 package ui
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	_ "embed"
@@ -29,6 +30,12 @@ import (
 //go:embed index.html
 var indexHTML []byte
 
+//go:embed review.js
+var reviewJS []byte
+
+// Serve the static script inline to keep the UI a single token-protected page.
+var pageHTML = bytes.Replace(indexHTML, []byte("/* APPROVAL_REVIEW_JS */"), reviewJS, 1)
+
 // Server é a UI local do PandaBot.
 type Server struct {
 	Token     string
@@ -50,7 +57,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", s.auth(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Write(indexHTML)
+		w.Write(pageHTML)
 	}))
 	mux.HandleFunc("/api/specs", s.auth(s.specs))
 	mux.HandleFunc("/api/specs/", s.auth(s.specAction))
