@@ -69,11 +69,24 @@ func openBrowser(url string) {
 }
 
 // show abre a janela nativa do app; se indisponível, usa o navegador.
+var windowCmd *exec.Cmd
+
+// show abre a janela uma única vez: cliques seguintes no ícone da
+// bandeja não criam novas instâncias enquanto a janela estiver aberta.
 func show(url string) {
+	if windowCmd != nil && windowCmd.Process != nil &&
+		windowCmd.ProcessState == nil {
+		return
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		openBrowser(url)
 		return
 	}
-	_ = exec.Command(exe, "--window", url).Start()
+	windowCmd = exec.Command(exe, "--window", url)
+	if err := windowCmd.Start(); err != nil {
+		openBrowser(url)
+		return
+	}
+	go func(cmd *exec.Cmd) { _ = cmd.Wait() }(windowCmd)
 }

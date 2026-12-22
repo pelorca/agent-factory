@@ -57,10 +57,11 @@ pre{background:#10142a;color:#c9d4ff;border-radius:14px;padding:16px;overflow:au
   <div class="pill"><span class="dot"></span><span id="factoryState">Fábrica rodando em segundo plano</span></div>
   <div class="spacer"></div>
   <button onclick="toast('Fábrica pausada: nenhum stage novo inicia')">⏸ Pausar fábrica</button>
-  <button class="btn-brand" onclick="document.getElementById('drop').scrollIntoView({behavior:'smooth'})">＋ Enviar specs</button>
+  <button class="btn-brand" onclick="pickSpecs()">＋ Enviar specs</button>
 </header>
 <main>
-  <div class="drop" id="drop"><b>Arraste as specs (.yaml)</b><br>Revise o lote e libere para a fila executar.
+  <input type="file" id="filePicker" accept=".yaml,.yml" multiple hidden>
+  <div class="drop" id="drop" onclick="pickSpecs()" title="Clique para buscar specs no Explorer"><b>Arraste as specs (.yaml)</b><br>Revise o lote e libere para a fila executar.
     <div id="dropMsg" style="margin-top:6px"></div></div>
   <h2>Fila de specs <span class="badge" id="pendingBadge" hidden></span></h2>
   <div id="queue"></div>
@@ -146,7 +147,14 @@ function decide(id,ok){
   const c=document.getElementById('c-'+id).value.trim();
   if(!ok&&!c){document.getElementById('h-'+id).textContent='Rejeição exige comentário — ele volta como instrução para o harness.';return;}
   const a=approvals.find(x=>x.id===id);
-  approvals.splice(approvals.indexOf(a),1);closeModal();renderQueue();
+  approvals.splice(approvals.indexOf(a),1);
+  const s=specs.find(x=>x.approval===id);
+  if(s){
+    if(ok){s.status='run';s.stage='pr_creation';s.meta='aprovada por você · abrindo o Pull Request';}
+    else{s.status='run';s.stage='backend_impl';s.meta='rejeitada com comentário · harness corrigindo';}
+    delete s.approval;
+  }
+  closeModal();renderQueue();
   toast(ok?`Aprovado: ${a.spec} — fábrica segue em segundo plano`:`Rejeitado: ${a.spec} — comentário enviado ao harness`);
 }
 function openDetail(id){
@@ -173,6 +181,15 @@ function closeModal(){
 }
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal();});
 const drop=document.getElementById('drop');
+function pickSpecs(){document.getElementById('filePicker').click();}
+document.getElementById('filePicker').addEventListener('change',e=>{
+  const files=[...e.target.files].filter(f=>/\.ya?ml$/i.test(f.name));
+  document.getElementById('dropMsg').textContent=files.length
+    ?files.length+' spec(s) selecionada(s): '+files.map(f=>f.name).join(', ')+' — revise o lote para liberar a fila…'
+    :'Só specs .yaml entram aqui.';
+  if(files.length)toast(files.length+' spec(s) recebida(s) — revisão do lote em preparação');
+  e.target.value='';
+});
 ['dragover','dragenter'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('drag');}));
 ['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('drag');}));
 drop.addEventListener('drop',e=>{
