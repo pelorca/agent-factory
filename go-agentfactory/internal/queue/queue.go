@@ -43,10 +43,12 @@ type Job struct {
 }
 
 type JobView struct {
-	ID      string   `json:"id"`
-	Title   string   `json:"title"`
-	Depends []string `json:"depends_on,omitempty"`
-	Status  string   `json:"status"`
+	ID         string   `json:"id"`
+	Title      string   `json:"title"`
+	Depends    []string `json:"depends_on,omitempty"`
+	Status     string   `json:"status"`
+	StageOrder []string `json:"stage_order,omitempty"`
+	Position   int      `json:"position,omitempty"`
 }
 
 func path() string { return filepath.Join(state.Root(), "queue.json") }
@@ -115,18 +117,29 @@ func Views() ([]JobView, error) {
 		return nil, err
 	}
 	rows := make([]JobView, 0, len(jobs))
+	position := 0
 	for _, job := range jobs {
-		status := state.Read(job.ID).Status
-		if status == "" {
-			status = "queued"
+		st := state.Read(job.ID)
+		row := JobView{ID: job.ID, Title: job.Title, Depends: job.Depends, Status: st.Status, StageOrder: st.StageOrder}
+		if row.Status == "" {
+			row.Status = "queued"
 			for _, id := range job.Depends {
 				if state.Read(id).Status == state.StatusFailed {
-					status = "blocked"
+					row.Status = "blocked"
 					break
 				}
 			}
+			if s, err := spec.ParseBytes(job.YAML); err == nil {
+				if stages, _, err := spec.ResolveStages(s, ""); err == nil {
+					row.StageOrder = spec.StageOrder(stages)
+				}
+			}
 		}
-		rows = append(rows, JobView{ID: job.ID, Title: job.Title, Depends: job.Depends, Status: status})
+		if row.Status == "queued" {
+			position++
+			row.Position = position
+		}
+		rows = append(rows, row)
 	}
 	return rows, nil
 }

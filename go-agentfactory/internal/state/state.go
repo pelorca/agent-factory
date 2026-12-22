@@ -48,6 +48,7 @@ type State struct {
 	CompletedAt   string         `json:"completed_at"`
 	RecoveredAt   string         `json:"recovered_at"`
 	History       []Transition   `json:"history,omitempty"`
+	StageOrder    []string       `json:"stage_order,omitempty"`
 	PlanID        string         `json:"plan_id,omitempty"`
 	Attempts      map[string]int `json:"attempts,omitempty"`
 	Feedback      string         `json:"feedback,omitempty"`

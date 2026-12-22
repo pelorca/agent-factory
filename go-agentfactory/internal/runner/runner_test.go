@@ -208,8 +208,13 @@ func TestRestartDoesNotRepeatCompletedStage(t *testing.T) {
 		t.Fatalf("wanted checkpoint pause: %v", err)
 	}
 	st := state.Read(s.SpecID)
-	if st.Status != state.StatusPaused || st.LastCompleted != "impl" || st.CurrentStage != "two" {
+	if st.Status != state.StatusPaused || st.LastCompleted != "impl" || st.CurrentStage != "two" || strings.Join(st.StageOrder, ",") != "impl,two" {
 		t.Fatalf("%+v", st)
+	}
+	// Simulate a checkpoint written before StageOrder existed.
+	st.StageOrder = nil
+	if err := state.Write(s.SpecID, st); err != nil {
+		t.Fatal(err)
 	}
 	if err := state.Resume(s.SpecID); err != nil {
 		t.Fatal(err)
@@ -217,7 +222,7 @@ func TestRestartDoesNotRepeatCompletedStage(t *testing.T) {
 	if err := r.Run(); err != nil {
 		t.Fatal(err)
 	}
-	if calls != 2 || state.Read(s.SpecID).Status != state.StatusCompleted {
+	if final := state.Read(s.SpecID); calls != 2 || final.Status != state.StatusCompleted || strings.Join(final.StageOrder, ",") != "impl,two" {
 		t.Fatalf("calls=%d", calls)
 	}
 }
