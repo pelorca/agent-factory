@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PandaBot</title>
+<style>
+:root{--bg:#f4f6fb;--card:#fff;--ink:#141a2e;--muted:#6b7494;--line:#e3e8f4;--brand:#2f4bff;--brand2:#7c3aed;--ok:#0a9d58;--warn:#d97706;--bad:#dc2626;--radius:18px;--shadow:0 10px 30px rgba(20,26,46,.08)}
+*{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,"Segoe UI",sans-serif;background:radial-gradient(900px 400px at 80% -10%,#dbe4ff,transparent),var(--bg);color:var(--ink)}
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:16px;padding:16px 28px;background:rgba(255,255,255,.82);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.logo{font-size:22px;font-weight:800}.logo span{color:var(--brand)}
+.pill{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:14px}.dot{width:9px;height:9px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 4px #0a9d5822;animation:pulse 2s infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 7px #0a9d5811}}
+.spacer{flex:1}button{font:inherit;font-weight:600;border:1px solid var(--line);background:#fff;border-radius:12px;padding:10px 16px;cursor:pointer;transition:.15s}
+button:hover{transform:translateY(-1px);box-shadow:var(--shadow)}
+.btn-brand{background:linear-gradient(135deg,var(--brand),var(--brand2));color:#fff;border:0}
+main{max-width:1180px;margin:0 auto;padding:26px 28px 60px}
+.drop{border:2px dashed #b9c6f5;border-radius:var(--radius);background:#ffffffb8;text-align:center;padding:26px;color:var(--muted);cursor:pointer;transition:.15s}
+.drop.drag,.drop:hover{border-color:var(--brand);background:#eef2ff}.drop b{color:var(--ink);font-size:17px}
+h2{font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:30px 0 14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:20px 22px;margin-bottom:16px}
+.card.paused{opacity:.72}.row{display:flex;align-items:center;gap:10px}.title{font-size:17px;font-weight:750}.meta{color:var(--muted);font-size:13px;margin-top:3px}
+.chip{font-size:12px;font-weight:700;border-radius:999px;padding:5px 11px;white-space:nowrap}
+.risk-low{background:#e7f7ee;color:var(--ok)}.risk-med{background:#fdf0dc;color:var(--warn)}.risk-high{background:#fdeaea;color:var(--bad)}
+.run{background:#e8edff;color:var(--brand)}.wait{background:#fdf0dc;color:var(--warn)}.pause{background:#eceef5;color:var(--muted)}.done{background:#e7f7ee;color:var(--ok)}
+.flow{display:flex;align-items:stretch;margin:22px 0 8px;overflow-x:auto;padding:10px 4px 14px}
+.node{flex:1;min-width:148px;background:linear-gradient(180deg,#fbfcff,#f3f6fd);border:1.5px solid var(--line);border-radius:18px;padding:16px 12px 13px;text-align:center;position:relative;transition:.2s}
+.node .ic{width:46px;height:46px;margin:0 auto 9px;border-radius:50%;display:grid;place-items:center;font-size:21px;background:#fff;border:1.5px solid var(--line);box-shadow:0 4px 12px rgba(20,26,46,.07)}
+.node b{display:block;font-size:14px}
+.node small{display:block;margin-top:3px;font-size:11.5px;font-weight:650;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.node.done{background:linear-gradient(180deg,#f2fbf6,#e7f7ee);border-color:#9fd8b8}
+.node.done .ic{background:var(--ok);border-color:var(--ok);color:#fff}
+.node.done small{color:var(--ok)}
+.node.now{background:#fff;border:2px solid transparent;background-clip:padding-box;box-shadow:0 14px 34px rgba(47,75,255,.22);transform:translateY(-4px)}
+.node.now::before{content:"";position:absolute;inset:-2px;border-radius:19px;padding:2px;background:linear-gradient(135deg,var(--brand),var(--brand2));-webkit-mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none}
+.node.now .ic{background:linear-gradient(135deg,var(--brand),var(--brand2));border-color:transparent;color:#fff;transform:scale(1.12);box-shadow:0 8px 20px rgba(47,75,255,.4)}
+.node.now small{color:var(--brand)}
+.node.now::after{content:"● executando";position:absolute;top:-11px;left:50%;transform:translateX(-50%);background:linear-gradient(135deg,var(--brand),var(--brand2));color:#fff;font-size:10.5px;font-weight:800;letter-spacing:.05em;padding:3px 10px;border-radius:999px;white-space:nowrap}
+.link{align-self:center;width:34px;min-width:34px;height:3px;border-radius:3px;background:var(--line);position:relative;margin:0 2px}
+.link::after{content:"›";position:absolute;right:-3px;top:50%;transform:translateY(-54%);color:#b7c0d8;font-size:17px;font-weight:800}
+.link.done{background:var(--ok)}.link.done::after{color:var(--ok)}
+.link.now{background:linear-gradient(90deg,var(--ok),var(--brand))}.link.now::after{color:var(--brand)}
+.btn-approve{background:var(--ok);color:#fff;border:0}.btn-reject{color:var(--bad);border-color:#f3c2c2}
+.badge{background:var(--bad);color:#fff;border-radius:999px;font-size:12px;font-weight:800;padding:2px 8px;margin-left:6px;text-transform:none;letter-spacing:0}
+#scrim{position:fixed;inset:0;background:rgba(16,20,38,.48);backdrop-filter:blur(3px);opacity:0;pointer-events:none;transition:.2s;z-index:10}
+#scrim.open{opacity:1;pointer-events:auto}
+.modal{position:fixed;z-index:11;left:50%;top:50%;transform:translate(-50%,-46%) scale(.97);width:min(620px,92vw);max-height:88vh;overflow:auto;background:#fff;border-radius:22px;box-shadow:0 30px 80px rgba(0,0,0,.28);padding:26px;opacity:0;pointer-events:none;transition:.2s}
+.modal.open{opacity:1;pointer-events:auto;transform:translate(-50%,-50%) scale(1)}
+.evidence{background:#f7f9fe;border:1px solid var(--line);border-radius:14px;padding:14px 18px;margin:16px 0}
+.evidence ul{margin:8px 0 0;padding-left:18px;color:#39415e}
+textarea{width:100%;min-height:76px;border:1px solid var(--line);border-radius:12px;padding:12px;font:inherit;resize:vertical}
+.hint{color:var(--bad);font-size:13px;min-height:18px;margin-top:6px}
+.actions{display:flex;gap:12px;margin-top:8px}.actions button{flex:1;padding:13px}
+pre{background:#10142a;color:#c9d4ff;border-radius:14px;padding:16px;overflow:auto;font-size:13px}
+.toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,80px);background:#141a2e;color:#fff;border-radius:14px;padding:14px 20px;box-shadow:var(--shadow);transition:.25s;z-index:20;max-width:90vw}
+.toast.show{transform:translate(-50%,0)}
+</style></head><body>
+<header>
+  <div class="logo">🐼 Panda<span>Bot</span></div>
+  <div class="pill"><span class="dot"></span><span id="factoryState">Fábrica rodando em segundo plano</span></div>
+  <div class="spacer"></div>
+  <button onclick="toast('Fábrica pausada: nenhum stage novo inicia')">⏸ Pausar fábrica</button>
+  <button class="btn-brand" onclick="document.getElementById('drop').scrollIntoView({behavior:'smooth'})">＋ Enviar specs</button>
+</header>
+<main>
+  <div class="drop" id="drop"><b>Arraste as specs (.yaml)</b><br>Revise o lote e libere para a fila executar.
+    <div id="dropMsg" style="margin-top:6px"></div></div>
+  <h2>Fila de specs <span class="badge" id="pendingBadge" hidden></span></h2>
+  <div id="queue"></div>
+  <p style="color:var(--muted);font-size:13px">Fechar esta aba não para nada: o PandaBot continua na bandeja, em segundo plano. Pause é manual, por card.</p>
+</main>
+<div id="scrim" onclick="closeModal()"></div>
+<div class="modal" id="modal" role="dialog" aria-modal="true"></div>
+<div class="toast" id="toast"></div>
+<script>
+const PHASES=[
+ {label:'Preparação',icon:'🧭'},
+ {label:'Desenvolvimento',icon:'🛠️'},
+ {label:'Qualidade',icon:'✅'},
+ {label:'Revisão',icon:'🔍'},
+ {label:'Pull Request',icon:'🚀'},
+];
+const stagePhase={spec_refinement:0,backend_impl:1,gates:2,goldfish_review:3,review:3,pr_creation:4};
+const specs=[
+ {id:'pix-callback-retry',title:'Retry com backoff no callback Pix',status:'run',stage:'backend_impl',
+  meta:'kiro/sonnet-4 · 12 min · tentativa 1/3 · módulo pix-callback',risk:'med'},
+ {id:'relatorio-mensal-pdf',title:'Relatório mensal em PDF',status:'wait',stage:'goldfish_review',
+  meta:'claude/sonnet-4 · aguardando sua aprovação · módulo relatorios',risk:'low',approval:'a2'},
+ {id:'etl-vendas-cnpj',title:'ETL de vendas — divergência de CNPJ',status:'pause',stage:'gates',
+  meta:'pausada por você às 09:31 · módulo etl-vendas',risk:'high',approval:'a3'},
+ {id:'auth-refresh-token',title:'Refresh token com rotação',status:'done',stage:'pr_creation',
+  meta:'PR #482 aberto · gates verdes · módulo auth',risk:'med'},
+];
+const approvals=[
+ {id:'a2',spec:'Relatório mensal PDF',risk:'low',q:'Layout do cabeçalho gerado com a cor corporativa. Aprova a versão atual?',
+  ev:['Diff: 2 arquivos, +96 −12','Qualidade: build ✓ · testes 54/54 ✓','Critérios: AC1 ✓ AC2 ✓']},
+ {id:'a3',spec:'ETL de vendas',risk:'high',q:'12.000 registros processados; 3 com divergência de CNPJ. Prosseguir com o restante da spec?',
+  ev:['Diff: 3 arquivos, +210 −45','Qualidade: build ✓ · testes 87/90 (3 divergências)','Critérios: AC1 ✓ AC2 — aguardando você']},
+];
+const statusLabel={run:'Executando',wait:'Aguardando você',pause:'Pausada',done:'Concluída'};
+const riskLabel={low:'risco baixo',med:'risco médio',high:'risco alto'};
+function flowHTML(s){
+  const now=stagePhase[s.stage]??1;
+  return '<div class="flow">'+PHASES.map((p,i)=>{
+    const cls=s.status==='done'||i<now?'done':(i===now?'now':'');
+    const icon=cls==='done'?'✓':p.icon;
+    const st=cls==='done'?'concluída':(cls==='now'?(s.status==='pause'?'pausada aqui':'em andamento'):'aguardando');
+    return (i?`<div class="link ${i<=now||s.status==='done'?'done':''} ${i===now&&s.status==='run'?'now':''}"></div>`:'')
+      +`<div class="node ${cls}"><div class="ic">${icon}</div><b>${p.label}</b><small>${st}</small></div>`;
+  }).join('')+'</div>';
+}
+function renderQueue(){
+  const pending=approvals.length,b=document.getElementById('pendingBadge');
+  b.hidden=!pending;b.textContent=pending+' aguardando você';
+  document.getElementById('factoryState').textContent=
+    'Fábrica rodando em segundo plano · '+specs.filter(s=>s.status==='run').length+' executando';
+  document.getElementById('queue').innerHTML=specs.map(s=>`
+  <article class="card ${s.status==='pause'?'paused':''}">
+    <div class="row"><div><div class="title">${s.title}</div><div class="meta">${s.id} · ${s.meta}</div></div>
+      <div class="spacer"></div><span class="chip risk-${s.risk}">${riskLabel[s.risk]}</span>
+      <span class="chip ${s.status}">${statusLabel[s.status]}</span></div>
+    ${flowHTML(s)}
+    <div class="row"><div class="spacer"></div>
+      ${s.approval&&approvals.some(a=>a.id===s.approval)?`<button class="btn-brand" onclick="openApproval('${s.approval}')">Revisar aprovação</button>`:''}
+      ${s.status==='run'?`<button onclick="togglePause('${s.id}')">⏸ Pausar</button>`:''}
+      ${s.status==='pause'?`<button class="btn-brand" onclick="togglePause('${s.id}')">▶ Retomar</button>`:''}
+      <button onclick="openDetail('${s.id}')">Detalhe</button></div>
+  </article>`).join('');
+}
+function togglePause(id){
+  const s=specs.find(x=>x.id===id);
+  s.status=s.status==='run'?'pause':'run';
+  toast(s.status==='pause'?s.title+' pausada — as outras specs continuam':s.title+' retomada');
+  renderQueue();
+}
+function openApproval(id){
+  const a=approvals.find(x=>x.id===id);if(!a)return;
+  showModal(`
+    <div class="row"><div class="title" style="font-size:19px">${a.spec}</div><div class="spacer"></div>
+      <span class="chip risk-${a.risk}">${riskLabel[a.risk]}</span><button onclick="closeModal()">✕</button></div>
+    <p>${a.q}</p>
+    <div class="evidence"><b>Evidência</b><ul>${a.ev.map(e=>`<li>${e}</li>`).join('')}</ul></div>
+    <textarea id="c-${a.id}" placeholder="Comentário / instrução para o harness (obrigatório para rejeitar)"></textarea>
+    <div class="hint" id="h-${a.id}"></div>
+    <div class="actions"><button class="btn-reject" onclick="decide('${a.id}',false)">Rejeitar</button>
+      <button class="btn-approve" onclick="decide('${a.id}',true)">Aprovar</button></div>`);
+}
+function decide(id,ok){
+  const c=document.getElementById('c-'+id).value.trim();
+  if(!ok&&!c){document.getElementById('h-'+id).textContent='Rejeição exige comentário — ele volta como instrução para o harness.';return;}
+  const a=approvals.find(x=>x.id===id);
+  approvals.splice(approvals.indexOf(a),1);closeModal();renderQueue();
+  toast(ok?`Aprovado: ${a.spec} — fábrica segue em segundo plano`:`Rejeitado: ${a.spec} — comentário enviado ao harness`);
+}
+function openDetail(id){
+  const s=specs.find(x=>x.id===id);
+  showModal(`
+    <div class="row"><div class="title" style="font-size:19px">${s.title}</div><div class="spacer"></div>
+      <button onclick="closeModal()">✕</button></div>
+    <p class="meta">${s.id} · ${statusLabel[s.status]}</p>${flowHTML(s)}
+    <div class="evidence"><b>Critérios de aceite</b><ul>
+      <li>AC1 ✓ coberto por teste</li><li>AC2 ✓ coberto por teste</li><li>AC3 — aguardando aprovação</li></ul></div>
+    <b>Log ao vivo</b>
+    <pre>09:41:02 fase iniciada
+09:41:18 lendo spec e base de conhecimento
+09:42:03 qualidade: build ✓ testes ✓ ArchUnit ✓
+09:42:40 aguardando próximo passo…</pre>`);
+}
+function showModal(html){
+  const m=document.getElementById('modal');m.innerHTML=html;
+  m.classList.add('open');document.getElementById('scrim').classList.add('open');
+}
+function closeModal(){
+  document.getElementById('modal').classList.remove('open');
+  document.getElementById('scrim').classList.remove('open');
+}
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal();});
+const drop=document.getElementById('drop');
+['dragover','dragenter'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('drag');}));
+['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('drag');}));
+drop.addEventListener('drop',e=>{
+  const files=[...e.dataTransfer.files].filter(f=>/\.ya?ml$/i.test(f.name));
+  document.getElementById('dropMsg').textContent=files.length
+    ?files.length+' spec(s) recebida(s) — revise o lote para liberar a fila…'
+    :'Só specs .yaml entram aqui.';
+});
+let toastTimer;
+function toast(msg){
+  const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');
+  clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),3400);
+}
+renderQueue();
+</script></body></html>
