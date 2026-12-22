@@ -134,3 +134,41 @@ Ver issues `[ecossistema]` no repositório. Ordem sugerida:
 capacidades do cliente ACP → renderização rica → sessões/login →
 contrato `submit_spec` → revisão/enfileirar a partir do chat →
 instalador de harnesses no panda-cli → doctor unificado.
+
+## 7. Decisões do Eduardo (22/12/2026)
+
+1. **Contrato de saída da spec**: vale o que já foi feito (template +
+   schema fechado + validação + `batch check`). Acréscimos propostos
+   pelo Muse para fechar o contrato no chat:
+   - `generated_by` completo: harness, **modelo**, skill e versão,
+     sessão ACP de origem — é a matéria-prima da comparação automática
+     (item 4).
+   - `source.prd` pode ser a **conversa** (id da sessão + hash do
+     texto discutido), não só um arquivo .md.
+   - **Proveniência por critério**: cada acceptance criterion aponta
+     para o trecho da conversa/PRD que o originou (`prd_ref` já existe;
+     no chat vira referência à mensagem).
+   - Entrega via `submit_spec` continua sendo o canal; o conteúdo é o
+     template atual, sem formato novo.
+2. **Permissões**: as mesmas que o dev já deu ao CLI que ele usa.
+   O PandaBot não cria um modelo de permissão novo nem mais restrito:
+   espelha o que o harness já tem configurado, mantendo o popup como
+   visibilidade/decisão quando o próprio harness pede.
+3. **Distribuição**: tudo versionado **no repositório git** (skills,
+   MCPs, harnesses/adaptador, PandaBot), com **atualização automática
+   para o time** feita pelo próprio panda-cli — o git é a fonte da
+   verdade e o canal de update, sem instalador paralelo.
+4. **Comparação automática e recomendação**: conforme o dev usa, o
+   PandaBot compara o que funcionou melhor — **harness e modelo, em
+   todas as etapas** (geração de spec, desenvolvimento, revisão) — a
+   partir dos sinais que a fábrica já captura (loop de aprendizado:
+   rejeições do goldfish, gates quebrados, retrabalho, lead time,
+   aprovação humana de primeira). Na fase de montar a spec, ele já
+   **indica as melhores opções** (harness/modelo por etapa) e monta o
+   YAML com essa recomendação — o dev confirma ou troca.
+   - Local vs time: a comparação nasce local (dados do dev); virar
+     recomendação do time passa pelo mesmo caminho do aprendizado —
+     proposta revisada, commit no repo, atualização automática.
+   - Cuidado: comparar com pouco volume engana; mostrar a base
+     (n execuções) junto da recomendação e nunca trocar sozinho sem o
+     dev ver.
