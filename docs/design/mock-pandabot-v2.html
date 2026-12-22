@@ -63,14 +63,14 @@
   <div class="factory"><span class="dot"></span> Fábrica rodando em segundo plano · 3 specs ativas</div>
   <div class="spacer"></div>
   <button onclick="toast('Fábrica pausada: nenhum stage novo inicia')">⏸ Pausar fábrica</button>
-  <button class="btn-brand" onclick="document.getElementById('drop').scrollIntoView({behavior:'smooth'})">＋ Enviar PRDs / specs</button>
+  <button class="btn-brand" onclick="document.getElementById('drop').scrollIntoView({behavior:'smooth'})">＋ Enviar specs</button>
 </header>
 
 <main>
   <section>
     <div class="drop" id="drop">
-      <b>Arraste PRDs (.md) ou specs (.yaml)</b><br>
-      A skill gera as specs e você revisa o lote antes de liberar a fila.
+      <b>Arraste as specs (.yaml)</b><br>
+      Revise o lote e libere para a fila executar.
       <div id="dropMsg" style="margin-top:6px"></div>
     </div>
 
@@ -192,7 +192,7 @@ drop.addEventListener('drop',e=>{
   toast('Upload recebido: revisão do lote em preparação');
 });
 drop.addEventListener('click',()=>{
-  document.getElementById('dropMsg').textContent='3 PRDs recebidos (simulação) — gerando specs para revisão do lote…';
+  document.getElementById('dropMsg').textContent='3 specs recebidas (simulação) — revise o lote para liberar a fila…';
 });
 let toastTimer;
 function toast(msg){
