@@ -6,6 +6,7 @@ package main
 import (
 	_ "embed"
 	"encoding/base64"
+	"os"
 	"os/exec"
 	"runtime"
 
@@ -21,6 +22,14 @@ var iconICOB64 string
 var iconPNGB64 string
 
 func main() {
+	// Processo filho só da janela: fechar o detalhe/janela nunca trava
+	// o processo da bandeja (loops de mensagem separados).
+	if len(os.Args) >= 3 && os.Args[1] == "--window" {
+		if !openWindow(os.Args[2]) {
+			openBrowser(os.Args[2])
+		}
+		return
+	}
 	server := ui.New("")
 	url, err := server.Listen()
 	if err != nil {
@@ -61,9 +70,10 @@ func openBrowser(url string) {
 
 // show abre a janela nativa do app; se indisponível, usa o navegador.
 func show(url string) {
-	go func() {
-		if !openWindow(url) {
-			openBrowser(url)
-		}
-	}()
+	exe, err := os.Executable()
+	if err != nil {
+		openBrowser(url)
+		return
+	}
+	_ = exec.Command(exe, "--window", url).Start()
 }
