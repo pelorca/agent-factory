@@ -56,6 +56,7 @@ pre{background:#10142a;color:#c9d4ff;border-radius:14px;padding:16px;overflow:au
   <div class="logo">🐼 Panda<span>Bot</span></div>
   <div class="pill"><span class="dot"></span><span id="factoryState">Fábrica rodando em segundo plano</span></div>
   <div class="spacer"></div>
+  <button onclick="openChat()">💬 Chat do agente</button>
   <button onclick="toast('Fábrica pausada: nenhum stage novo inicia')">⏸ Pausar fábrica</button>
   <button class="btn-brand" onclick="pickSpecs()">＋ Enviar specs</button>
 </header>
@@ -202,6 +203,58 @@ let toastTimer;
 function toast(msg){
   const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');
   clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),3400);
+}
+
+let chatAgent='claude',chatSource=null;
+function openChat(){
+  showModal(`
+    <div class="row"><div class="title" style="font-size:19px">💬 Chat do agente (ACP)</div><div class="spacer"></div>
+      <select id="chatAgent" onchange="chatAgent=this.value" style="font:inherit;padding:8px;border-radius:10px;border:1px solid var(--line)">
+        <option value="claude">Claude (via adaptador ACP)</option>
+        <option value="copilot">Copilot (ACP nativo)</option>
+        <option value="kiro">Kiro (ACP nativo)</option>
+      </select><button onclick="closeModal()">✕</button></div>
+    <div id="chatLog" style="height:340px;overflow:auto;background:#f7f9fe;border:1px solid var(--line);border-radius:14px;padding:16px;margin:16px 0;white-space:pre-wrap"></div>
+    <div class="row"><input id="chatInput" placeholder="Pergunte ou peça algo ao agente…" style="flex:1;font:inherit;padding:12px;border:1px solid var(--line);border-radius:12px"
+      onkeydown="if(event.key==='Enter')sendChat()">
+      <button class="btn-brand" onclick="sendChat()">Enviar</button></div>`);
+  if(!chatSource){
+    const token=new URLSearchParams(location.search).get('token')||'';
+    chatSource=new EventSource('/api/chat/events?token='+token);
+    chatSource.onmessage=e=>onChatEvent(JSON.parse(e.data));
+  }
+}
+function chatAppend(text){
+  const log=document.getElementById('chatLog');if(!log)return;
+  log.textContent+=text;log.scrollTop=log.scrollHeight;
+}
+async function sendChat(){
+  const input=document.getElementById('chatInput');const text=input.value.trim();if(!text)return;
+  input.value='';chatAppend('\n🧑 '+text+'\n🤖 ');
+  const token=new URLSearchParams(location.search).get('token')||'';
+  const r=await fetch('/api/chat/prompt?token='+token,{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({agent:chatAgent,prompt:text})});
+  if(!r.ok)chatAppend('\n⚠️ '+(await r.text()));
+}
+function onChatEvent(ev){
+  if(ev.kind==='update'){
+    const u=ev.update||{};
+    if(u.sessionUpdate==='agent_message_chunk'&&u.content&&u.content.text)chatAppend(u.content.text);
+    else if(u.sessionUpdate==='tool_call')chatAppend('\n🔧 '+(u.title||u.kind||'ferramenta')+'…');
+  }else if(ev.kind==='permission'){
+    const title=(ev.toolCall&&ev.toolCall.title)||'O agente pede permissão';
+    showModal(`
+      <div class="title" style="font-size:19px">Permissão do agente</div>
+      <p>${title}</p>
+      <div class="actions"><button class="btn-reject" onclick="decidePerm('${ev.permId}','reject_once')">Rejeitar</button>
+      <button class="btn-approve" onclick="decidePerm('${ev.permId}','allow_once')">Permitir</button></div>`);
+  }
+}
+async function decidePerm(permId,optionId){
+  const token=new URLSearchParams(location.search).get('token')||'';
+  await fetch('/api/chat/permission?token='+token,{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({agent:chatAgent,permId,optionId})});
+  closeModal();toast(optionId==='allow_once'?'Permissão concedida ao agente':'Permissão negada');
 }
 renderQueue();
 </script></body></html>
