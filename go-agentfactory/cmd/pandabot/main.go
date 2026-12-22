@@ -39,10 +39,10 @@ func main() {
 		open := systray.AddMenuItem("Abrir PandaBot", "Abre a fila de specs no navegador")
 		systray.AddSeparator()
 		quit := systray.AddMenuItem("Sair", "Encerra o PandaBot (a fábrica para)")
-		open.Click(func() { openBrowser(url) })
+		open.Click(func() { show(url) })
 		quit.Click(func() { systray.Quit() })
-		systray.SetOnClick(func(menu systray.IMenu) { openBrowser(url) })
-		openBrowser(url)
+		systray.SetOnClick(func(menu systray.IMenu) { show(url) })
+		show(url)
 	}, func() {})
 }
 
@@ -57,4 +57,13 @@ func openBrowser(url string) {
 		cmd = exec.Command("xdg-open", url)
 	}
 	_ = cmd.Start()
+}
+
+// show abre a janela nativa do app; se indisponível, usa o navegador.
+func show(url string) {
+	go func() {
+		if !openWindow(url) {
+			openBrowser(url)
+		}
+	}()
 }
