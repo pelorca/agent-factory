@@ -21,6 +21,7 @@ type Evidence struct {
 	Revision           workspace.Revision `json:"revision"`
 	Report             string             `json:"gates_report,omitempty"`
 	ReportDigest       string             `json:"gates_digest,omitempty"`
+	Review             string             `json:"review,omitempty"`
 	ReviewDigest       string             `json:"review_digest,omitempty"`
 	PredecessorAttempt int                `json:"predecessor_attempt,omitempty"`
 }
