@@ -28,7 +28,7 @@ var indexHTML []byte
 // Server é a UI local do PandaBot.
 type Server struct {
 	Token     string
-	UploadDir string // pasta de entrada de PRDs/specs
+	UploadDir string // pasta de entrada das specs (a fábrica executa specs; não recebe PRD)
 }
 
 // New cria o servidor com token aleatório.
@@ -168,7 +168,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	for _, files := range r.MultipartForm.File {
 		for _, fh := range files {
 			name := filepath.Base(fh.Filename)
-			if !(strings.HasSuffix(name, ".md") || strings.HasSuffix(name, ".yaml") || strings.HasSuffix(name, ".yml")) {
+			if !(strings.HasSuffix(name, ".yaml") || strings.HasSuffix(name, ".yml")) {
 				continue
 			}
 			src, err := fh.Open()
