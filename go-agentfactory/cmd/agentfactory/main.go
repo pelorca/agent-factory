@@ -23,6 +23,11 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
+		// Duplo clique no Windows: sem argumentos, abre o PandaBot
+		// em vez de imprimir uso e fechar a janela na hora.
+		os.Args = append(os.Args, "ui")
+	}
+	if len(os.Args) < 2 {
 		fmt.Println("Uso: agentfactory <comando> [argumentos]")
 		fmt.Println("")
 		fmt.Println("Comandos disponíveis:")
@@ -185,6 +190,7 @@ func main() {
 		}
 		fmt.Println("PandaBot em", url)
 		fmt.Println("Fechar a aba não para a fábrica. Ctrl+C encerra só a UI.")
+		openBrowser(url)
 		select {}
 
 	case "tray":
@@ -396,4 +402,18 @@ func runTest() {
 	if fail > 0 {
 		os.Exit(1)
 	}
+}
+
+// openBrowser abre a URL no navegador padrão (Windows/macOS/Linux).
+func openBrowser(url string) {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "windows":
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
+	case "darwin":
+		cmd = exec.Command("open", url)
+	default:
+		cmd = exec.Command("xdg-open", url)
+	}
+	_ = cmd.Start()
 }
