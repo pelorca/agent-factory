@@ -249,3 +249,37 @@ func Start(ctx context.Context, logError func(error)) {
 		}
 	}
 }
+
+// Retry devolve um job falhado para a fila: limpa o estado terminal e
+// o worker volta a executá-lo (dependentes bloqueados destravam quando
+// ele concluir). Spec concluída ou em execução não pode ser refeita.
+func Retry(id string) error {
+	release, err := state.Lease(filepath.Join(state.Root(), "queue.lock"))
+	if err != nil {
+		return err
+	}
+	defer release()
+	jobs, err := load()
+	if err != nil {
+		return err
+	}
+	found := false
+	for _, j := range jobs {
+		if j.ID == id {
+			found = true
+		}
+	}
+	if !found {
+		return fmt.Errorf("spec %s não está na fila", id)
+	}
+	st := state.Read(id)
+	if st.Status != state.StatusFailed {
+		return fmt.Errorf("spec %s não está falhada (status %q); só job falhado pode ser refeito", id, st.Status)
+	}
+	return state.Update(id, func(s *state.State) error {
+		s.Status = ""
+		s.Error = ""
+		s.FailedStage = ""
+		return nil
+	})
+}
