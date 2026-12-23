@@ -31,6 +31,12 @@ type Transition struct {
 	Note   string `json:"note,omitempty"`
 }
 
+// Candidate identifies the immutable revision being revalidated.
+type Candidate struct {
+	Commit string `json:"commit"`
+	Tree   string `json:"tree"`
+}
+
 // State representa o estado atual de execução de uma spec.
 type State struct {
 	CurrentSpec   string         `json:"current_spec"`
@@ -54,6 +60,9 @@ type State struct {
 	Feedback      string         `json:"feedback,omitempty"`
 	PausedFrom    string         `json:"paused_from,omitempty"`
 	PRHead        string         `json:"pr_head,omitempty"`
+
+	RetryBeforeCheckpoint bool       `json:"retry_before_checkpoint,omitempty"`
+	RefreshCandidate      *Candidate `json:"refresh_candidate,omitempty"`
 }
 
 // Dir retorna o diretório de estado da spec.

@@ -10,7 +10,7 @@ import (
 
 func TestPublishReconcilesAfterCreateInterruptAndNeverDuplicates(t *testing.T) {
 	r := Request{SpecID: "test", Title: "Teste", Base: "main", Head: "spec/test", Commit: strings.Repeat("a", 40), Tree: strings.Repeat("b", 40), Body: "evidence"}
-	creates, pushes := 0, 0
+	creates, pushes, lists := 0, 0, 0
 	observed := func(ctx context.Context, name string, args []string, stdin io.Reader) (string, error) {
 		a := strings.Join(args, " ")
 		switch {
@@ -27,6 +27,10 @@ func TestPublishReconcilesAfterCreateInterruptAndNeverDuplicates(t *testing.T) {
 		case name == "gh" && strings.HasPrefix(a, "auth status"):
 			return "", nil
 		case name == "gh" && strings.HasPrefix(a, "pr list"):
+			lists++
+			if lists == 2 {
+				return "", fmt.Errorf("rede indisponível ao confirmar o PR após o push")
+			}
 			if creates == 0 {
 				return "[]", nil
 			}
@@ -38,6 +42,9 @@ func TestPublishReconcilesAfterCreateInterruptAndNeverDuplicates(t *testing.T) {
 			t.Fatalf("comando não esperado %s %s", name, a)
 			return "", nil
 		}
+	}
+	if res, err := Publish(context.Background(), r, observed); err == nil || res.URL != "" {
+		t.Fatalf("publicação não confirmada: %+v %v", res, err)
 	}
 	for i := 0; i < 2; i++ {
 		res, err := Publish(context.Background(), r, observed)

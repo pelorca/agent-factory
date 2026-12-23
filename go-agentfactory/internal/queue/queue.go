@@ -272,14 +272,16 @@ func Retry(id string) error {
 	if !found {
 		return fmt.Errorf("spec %s não está na fila", id)
 	}
-	st := state.Read(id)
-	if st.Status != state.StatusFailed {
-		return fmt.Errorf("spec %s não está falhada (status %q); só job falhado pode ser refeito", id, st.Status)
-	}
 	return state.Update(id, func(s *state.State) error {
+		if s.Status != state.StatusFailed {
+			return fmt.Errorf("spec %s não está falhada (status %q); só job falhado pode ser refeito", id, s.Status)
+		}
+		// O worker pode ter gravado a falha antes de existir um checkpoint.
+		s.RetryBeforeCheckpoint = s.PlanID == "" && s.StartedAt == "" && s.CurrentStage == "" && s.LastCompleted == ""
 		s.Status = ""
 		s.Error = ""
 		s.FailedStage = ""
+		s.FailedAt = ""
 		return nil
 	})
 }
