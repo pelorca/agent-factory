@@ -109,7 +109,7 @@ func (s *Server) specs(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, out)
 }
 
-// /api/specs/{id}/pause | /resume
+// /api/specs/{id}/pause | /resume | /retry
 func (s *Server) specAction(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 	if len(parts) != 4 || r.Method != http.MethodPost {
@@ -127,6 +127,8 @@ func (s *Server) specAction(w http.ResponseWriter, r *http.Request) {
 		err = state.Pause(id)
 	case "resume":
 		err = state.Resume(id)
+	case "retry":
+		err = queue.Retry(id)
 	default:
 		http.NotFound(w, r)
 		return

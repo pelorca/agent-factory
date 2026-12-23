@@ -124,3 +124,34 @@ func TestLegacyQueueKeepsPositionWithoutInventingEntryTime(t *testing.T) {
 		t.Fatalf("legacy queue: %+v, %v", rows, err)
 	}
 }
+
+func TestRetryFailedJob(t *testing.T) {
+	t.Setenv("AGENTFACTORY_STATE_DIR", t.TempDir())
+	dir := t.TempDir()
+	draftFile(t, dir, "a", "", "A")
+	draft, err := Review(dir)
+	if err != nil || draft.ID == "" {
+		t.Fatalf("Review: %+v %v", draft, err)
+	}
+	if err := Enqueue(dir, draft.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := Retry("a"); err == nil {
+		t.Fatal("Retry deveria recusar job que não falhou")
+	}
+	state.Update("a", func(s *state.State) error {
+		s.CurrentSpec = "a"
+		s.Status = state.StatusFailed
+		s.Error = "harness caiu"
+		return nil
+	})
+	if err := Retry("a"); err != nil {
+		t.Fatal(err)
+	}
+	if st := state.Read("a"); st.Status == state.StatusFailed || st.Error != "" {
+		t.Fatalf("estado após retry: %+v", st)
+	}
+	if err := Retry("inexistente"); err == nil {
+		t.Fatal("Retry deveria recusar spec fora da fila")
+	}
+}

@@ -333,6 +333,11 @@ function mapCard(job,st,req){
    try{await post('/api/specs/'+encodeURIComponent(job.id)+'/'+(paused?'resume':'pause'),{});await refresh();}catch(err){toast(err.message);}
   }));
  }
+ if(job.status==='failed'){
+  actions.append(mapButton('Refazer','play',async()=>{
+   try{await post('/api/specs/'+encodeURIComponent(job.id)+'/retry',{});toast('Spec devolvida para a fila.');await refresh();}catch(err){toast(err.message);}
+  },'btn-brand'));
+ }
  if(actions.childNodes.length)foot.append(actions);
  if(foot.childNodes.length)card.append(foot);
  if(st?.error)card.append(el('p',st.error,'hint'));
