@@ -1,13 +1,16 @@
 package queue
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"agentfactory/internal/runner"
 	"agentfactory/internal/spec"
 	"agentfactory/internal/state"
 )
@@ -153,5 +156,54 @@ func TestRetryFailedJob(t *testing.T) {
 	}
 	if err := Retry("inexistente"); err == nil {
 		t.Fatal("Retry deveria recusar spec fora da fila")
+	}
+}
+
+func TestRetryAfterFailureBeforeCheckpoint(t *testing.T) {
+	t.Setenv("AGENTFACTORY_STATE_DIR", t.TempDir())
+	dir := t.TempDir()
+	target := filepath.Join(dir, "target")
+	source := fmt.Sprintf("spec_id: a\ntitle: A\ntarget: {repo: %q}\nstages: [{name: impl, harness: claude}]\n", filepath.ToSlash(target))
+	if err := os.WriteFile(filepath.Join(dir, "a.yaml"), []byte(source), 0600); err != nil {
+		t.Fatal(err)
+	}
+	draft, err := Review(dir)
+	if err != nil || draft.ID == "" {
+		t.Fatalf("lote: %+v %v", draft, err)
+	}
+	if err := Enqueue(dir, draft.ID); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	run := func(s *spec.Spec) error {
+		r := runner.New(dir, "", s)
+		r.Options.QueueMode = true
+		r.Options.LogDir = filepath.Join(dir, "logs")
+		r.Options.LookPath = func(string) (string, error) { return "fixture", nil }
+		r.Options.RunCommand = func(context.Context, string, []string, string) (string, error) { calls++; return "OK", nil }
+		return r.Run()
+	}
+	if worked, err := Step(run); !worked || err == nil || !strings.Contains(err.Error(), "não é um repositório git") {
+		t.Fatalf("falha inicial: %v %v", worked, err)
+	}
+	if st := state.Read("a"); st.Status != state.StatusFailed || st.PlanID != "" || calls != 0 {
+		t.Fatalf("esperava falha sem checkpoint: %+v; calls=%d", st, calls)
+	}
+	if err := os.Mkdir(target, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"init", "-b", "main"}, {"-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--allow-empty", "-m", "base"}} {
+		if out, err := exec.Command("git", append([]string{"-C", target}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	if err := Retry("a"); err != nil {
+		t.Fatal(err)
+	}
+	if worked, err := Step(run); !worked || err != nil {
+		t.Fatalf("retomada: %v %v", worked, err)
+	}
+	if st := state.Read("a"); st.Status != state.StatusCompleted || st.PlanID == "" || st.RetryBeforeCheckpoint || calls != 1 {
+		t.Fatalf("esperava execução nova concluída: %+v; calls=%d", st, calls)
 	}
 }

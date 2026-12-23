@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -69,6 +70,9 @@ func HeadCommit(dir string) string {
 	}
 	return strings.TrimSpace(string(b))
 }
+
+var ErrExpired = errors.New("relatório de gates expirado")
+
 func Require(id, plan, dir string) (Report, error) {
 	r, err := Read(id)
 	if err != nil {
@@ -88,8 +92,8 @@ func Require(id, plan, dir string) (Report, error) {
 	started, startErr := time.Parse(time.RFC3339Nano, r.StartedAt)
 	finished, finishErr := time.Parse(time.RFC3339Nano, r.FinishedAt)
 	now := time.Now()
-	if startErr != nil || finishErr != nil || finished.Before(started) || finished.After(now) || now.Sub(finished) > 24*time.Hour {
-		return r, fmt.Errorf("data dos gates inválida ou relatório expirado")
+	if startErr != nil || finishErr != nil || finished.Before(started) || finished.After(now) {
+		return r, fmt.Errorf("data dos gates inválida")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -99,6 +103,10 @@ func Require(id, plan, dir string) (Report, error) {
 	}
 	if rev.Head != r.Commit || rev.Tree != r.Tree {
 		return r, fmt.Errorf("commit ou árvore mudou depois dos gates")
+	}
+	// A expiração só é recuperável se o relatório e a revisão forem válidos.
+	if now.Sub(finished) > 24*time.Hour {
+		return r, ErrExpired
 	}
 	return r, nil
 }

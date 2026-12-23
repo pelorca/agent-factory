@@ -128,7 +128,9 @@ func (r *Runner) Run() error {
 	if loadErr != nil && !errors.Is(loadErr, os.ErrNotExist) {
 		return loadErr
 	}
-	if loadErr == nil && st.PlanID != r.planID {
+	fresh := errors.Is(loadErr, os.ErrNotExist) || (st.RetryBeforeCheckpoint &&
+		st.PlanID == "" && st.StartedAt == "" && st.CurrentStage == "" && st.LastCompleted == "")
+	if !fresh && st.PlanID != r.planID {
 		return fmt.Errorf("a spec ou o perfil mudou desde o checkpoint; revise e use um novo spec_id")
 	}
 	if st.Status == state.StatusCompleted {
@@ -145,7 +147,7 @@ func (r *Runner) Run() error {
 		r.Options.WorkDir = ws.Dir
 		fmt.Printf("[runner] Worktree isolado: %s (branch %s)\n", ws.Dir, ws.Branch)
 	}
-	if errors.Is(loadErr, os.ErrNotExist) {
+	if fresh {
 		st = state.New(id, stages[0].Name)
 		st.PlanID = r.planID
 		st.StageOrder = spec.StageOrder(stages)
@@ -188,7 +190,7 @@ func (r *Runner) executePipeline(currentStage string) error {
 			time.Sleep(r.poll())
 		}
 		if s.Name == "pr_creation" {
-			if _, err := r.readyForPR(); err != nil {
+			if err := r.preparePR(byName); err != nil {
 				return r.fail(s.Name, err)
 			}
 		}
@@ -549,7 +551,11 @@ type gateFailure struct{ message string }
 
 func (e *gateFailure) Error() string { return e.message }
 
-func (r *Runner) runGates(s spec.Stage) (result error) {
+func (r *Runner) runGates(s spec.Stage) error {
+	return r.runGatesFor(s, nil)
+}
+
+func (r *Runner) runGatesFor(s spec.Stage, pinned *state.Candidate) (result error) {
 	start := time.Now()
 	if r.Options.DryRun {
 		r.writeLog(s, strings.Join(s.Commands, "\n"), "[dry-run] gates não executados", nil, 0)
@@ -561,7 +567,13 @@ func (r *Runner) runGates(s spec.Stage) (result error) {
 	trackRevision := r.Options.WorkDir != "" || !r.Options.NoIsolation
 	if trackRevision {
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-		rev, err := workspace.CommitCandidate(ctx, r.Options.WorkDir, r.Spec.SpecID)
+		var rev workspace.Revision
+		var err error
+		if pinned == nil {
+			rev, err = workspace.CommitCandidate(ctx, r.Options.WorkDir, r.Spec.SpecID)
+		} else {
+			rev, err = r.requireCandidate(ctx, pinned)
+		}
 		cancel()
 		if err != nil {
 			return fmt.Errorf("não foi possível fixar o candidato: %w", err)
@@ -685,9 +697,9 @@ func (r *Runner) bindReview(s spec.Stage) error {
 	return state.StoreJSON(r.reviewPath(), reviewRecord{r.planID, report.Commit, report.Tree, report.Hash, string(data)})
 }
 func (r *Runner) readyForPR() (gatereport.Report, error) {
-	report, err := gatereport.Require(r.Spec.SpecID, r.planID, r.Options.WorkDir)
-	if err != nil {
-		return report, err
+	report, gateErr := gatereport.Require(r.Spec.SpecID, r.planID, r.Options.WorkDir)
+	if gateErr != nil && !errors.Is(gateErr, gatereport.ErrExpired) {
+		return report, gateErr
 	}
 	data, err := os.ReadFile(r.reviewPath())
 	if err != nil {
@@ -706,7 +718,7 @@ func (r *Runner) readyForPR() (gatereport.Report, error) {
 	if err := json.Unmarshal([]byte(v.Verdict), &verdict); err != nil || verdict.Verdict != "approved" {
 		return report, fmt.Errorf("review não aprovou o candidato")
 	}
-	return report, nil
+	return report, gateErr
 }
 func (r *Runner) publishPR() error {
 	report, err := r.readyForPR()

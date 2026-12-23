@@ -227,10 +227,11 @@ func TestRestartDoesNotRepeatCompletedStage(t *testing.T) {
 	}
 }
 
-func TestGatesReviewApprovalAndPRShareOneRevision(t *testing.T) {
-	dir := t.TempDir()
+func pilotRepo(t *testing.T) (dir, repo, base string) {
+	t.Helper()
+	dir = t.TempDir()
 	chdir(t, dir)
-	repo := filepath.Join(dir, "target")
+	repo = filepath.Join(dir, "target")
 	if err := os.Mkdir(repo, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -252,13 +253,22 @@ func TestGatesReviewApprovalAndPRShareOneRevision(t *testing.T) {
 	}
 	git("add", ".")
 	git("commit", "-m", "base")
-	base := git("rev-parse", "HEAD")
-	s := &spec.Spec{SpecID: "pilot", Title: "Piloto", Target: spec.Target{Repo: repo, BaseBranch: "main"}, Stages: []spec.Stage{
+	base = git("rev-parse", "HEAD")
+	return dir, repo, base
+}
+
+func pilotSpec(repo string) *spec.Spec {
+	return &spec.Spec{SpecID: "pilot", Title: "Piloto", Target: spec.Target{Repo: repo, BaseBranch: "main"}, Stages: []spec.Stage{
 		{Name: "backend_impl", Harness: "claude", Model: "fixture", Next: "gates"},
 		{Name: "gates", Type: "deterministic", Commands: []string{"maven-fixture"}, Next: "goldfish_review"},
 		{Name: "goldfish_review", Harness: "claude", Model: "fixture", Verdict: "structured", Next: "pr_creation"},
 		{Name: "pr_creation"},
 	}}
+}
+
+func TestGatesReviewApprovalAndPRShareOneRevision(t *testing.T) {
+	dir, repo, base := pilotRepo(t)
+	s := pilotSpec(repo)
 	r := New(dir, "", s)
 	r.Options.QueueMode = true
 	r.Options.LookPath = func(string) (string, error) { return "fixture", nil }
